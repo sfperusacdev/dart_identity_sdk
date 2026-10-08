@@ -556,3 +556,8 @@
 
 ## 5.26.5
 - open install permission settion, on long press
+
+## 5.26.6
+- Updates table synchronization to consume the V2 schema metadata.
+- Creates and reconciles the local SQLite schema, including columns, types, constraints, and indexes.
+- Applies schema changes transactionally and preserves synchronization metadata.

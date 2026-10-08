@@ -4,7 +4,7 @@ import 'package:dart_identity_sdk/sqlite/connection.dart';
 import 'package:dart_identity_sdk/table_sync/models/sync_info.dart';
 import 'package:dart_identity_sdk/table_sync/models/sync_request.dart';
 import 'package:dart_identity_sdk/table_sync/models/sync_response.dart';
-import 'package:dart_identity_sdk/table_sync/models/table_script.dart';
+import 'package:dart_identity_sdk/table_sync/models/table_schema.dart';
 import 'package:dart_identity_sdk/table_sync/table_sync_group.dart';
 import 'package:dart_identity_sdk/utils/internet.dart';
 import 'package:sqflite/sqflite.dart';
@@ -74,97 +74,252 @@ class TableSyncService {
       'metadata request',
       'tables=${tables.join(',')}',
     ]);
-    final scripts = await _getTablesQueries(tables);
+    final schemas = await _getTablesInfo(tables);
+    final requestedTables = tables.toSet();
+    final returnedTables = schemas.map((schema) => schema.tableName).toSet();
+    if (returnedTables.length != schemas.length ||
+        returnedTables.length != requestedTables.length ||
+        !returnedTables.containsAll(requestedTables)) {
+      throw StateError(
+        'Table metadata response does not match the requested tables.',
+      );
+    }
     LOG.printInfo([
       'TABLE_SYNC_SERVICE',
       'metadata received',
-      'count=${scripts.length}',
+      'count=${schemas.length}',
     ]);
     final (conn, _) = await LiteConnection.getConnectionWithStatus();
-
-    for (final script in scripts) {
-      _validateSqlIdentifier(script.tableName, 'table');
-      LOG.printInfo([
-        'TABLE_SYNC_SERVICE',
-        script.tableName,
-        'metadata',
-        'readOnly=${script.readOnly}',
-        'writeOnly=${script.writeOnly}',
-        'retentionDays=${script.retentionDays}',
-      ]);
-
-      if (!await _existsTable(script.tableName)) {
-        LOG.printInfo(
-            ['TABLE_SYNC_SERVICE', script.tableName, 'creating table']);
-        await _executeScript(conn, script.script);
+    await conn.transaction((txn) async {
+      for (final schema in schemas) {
+        await _reconcileTableSchema(txn, schema);
       }
-
-      final existingInfo = await conn.query(
-        'sync_info',
-        where: 'table_name = ?',
-        whereArgs: [script.tableName],
-        limit: 1,
-      );
-      if (existingInfo.isEmpty) {
-        await conn.insert(
-          'sync_info',
-          SyncInfo(
-            tableName: script.tableName,
-            syncAt: script.startSync,
-            retentionDays: script.retentionDays,
-            readOnly: script.readOnly,
-            writeOnly: script.writeOnly,
-          ).toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      } else {
-        await conn.update(
-          'sync_info',
-          {
-            'retention_days': script.retentionDays,
-            'read_only': script.readOnly ? 1 : 0,
-            'write_only': script.writeOnly ? 1 : 0,
-          },
-          where: 'table_name = ?',
-          whereArgs: [script.tableName],
-        );
-      }
-
-      LOG.printInfo(['table sync initialized:', script.tableName]);
-    }
+      await _saveSyncMetadata(txn, schemas);
+    });
   }
 
-  Future<List<TableScript>> _getTablesQueries(List<String> tables) async {
+  Future<List<TableSchema>> _getTablesInfo(List<String> tables) async {
     final result = await ApiService.post(
-      path: '/v1/sync_data/tabla_info',
+      path: '/v2/sync_data/tabla_info',
       payload: tables,
       serviceID: serviceID,
     );
-    return List<TableScript>.from(
+    return List<TableSchema>.from(
       (result as Iterable).map(
-        (json) => TableScript.fromMap(Map<String, Object?>.from(json as Map)),
+        (json) => TableSchema.fromMap(Map<String, Object?>.from(json as Map)),
       ),
     );
   }
 
-  Future<bool> _existsTable(String tableName) async {
-    final (conn, _) = await LiteConnection.getConnectionWithStatus();
-    final result = await conn.query(
-      'sqlite_master',
-      columns: ['tbl_name'],
-      where: 'tbl_name = ?',
-      whereArgs: [tableName],
-      limit: 1,
+  Future<void> _reconcileTableSchema(
+    Transaction txn,
+    TableSchema schema,
+  ) async {
+    _validateSqlIdentifier(schema.tableName, 'table');
+    _validateSchema(schema);
+    LOG.printInfo([
+      'TABLE_SYNC_SERVICE',
+      schema.tableName,
+      'metadata',
+      'columns=${schema.columns.length}',
+      'readOnly=${schema.readOnly}',
+      'writeOnly=${schema.writeOnly}',
+      'retentionDays=${schema.retentionDays}',
+    ]);
+
+    if (!await _existsTable(txn, schema.tableName)) {
+      LOG.printInfo(['TABLE_SYNC_SERVICE', schema.tableName, 'creating table']);
+      await txn.execute(_createTableSql(schema));
+    } else if (await _schemaDiffers(txn, schema)) {
+      LOG.printInfo(
+          ['TABLE_SYNC_SERVICE', schema.tableName, 'rebuilding table']);
+      await _rebuildTable(txn, schema);
+    }
+
+    await _reconcileIndexes(txn, schema);
+  }
+
+  Future<void> _saveSyncMetadata(
+    Transaction txn,
+    List<TableSchema> schemas,
+  ) async {
+    for (final schema in schemas) {
+      final existingInfo = await txn.query(
+        'sync_info',
+        where: 'table_name = ?',
+        whereArgs: [schema.tableName],
+        limit: 1,
+      );
+      if (existingInfo.isEmpty) {
+        await txn.insert(
+          'sync_info',
+          SyncInfo(
+            tableName: schema.tableName,
+            syncAt: schema.startSync,
+            retentionDays: schema.retentionDays,
+            readOnly: schema.readOnly,
+            writeOnly: schema.writeOnly,
+          ).toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      } else {
+        await txn.update(
+          'sync_info',
+          {
+            'retention_days': schema.retentionDays,
+            'read_only': schema.readOnly ? 1 : 0,
+            'write_only': schema.writeOnly ? 1 : 0,
+          },
+          where: 'table_name = ?',
+          whereArgs: [schema.tableName],
+        );
+      }
+
+      LOG.printInfo(['table sync initialized:', schema.tableName]);
+    }
+  }
+
+  Future<bool> _existsTable(DatabaseExecutor db, String tableName) async {
+    final result = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+      [tableName],
     );
     return result.isNotEmpty;
   }
 
-  Future<void> _executeScript(Database conn, String script) async {
-    final parts = script.split(';');
-    for (final query in parts) {
-      final trimmed = query.trim();
-      if (trimmed.isEmpty) continue;
-      await conn.execute(trimmed);
+  void _validateSchema(TableSchema schema) {
+    if (schema.columns.isEmpty) {
+      throw StateError('No columns received for table `${schema.tableName}`.');
+    }
+    final columnNames = <String>{};
+    for (final column in schema.columns) {
+      _validateSqlIdentifier(column.name, 'column');
+      if (!columnNames.add(column.name.toLowerCase())) {
+        throw StateError(
+          'Duplicate column `${column.name}` in `${schema.tableName}`.',
+        );
+      }
+      if (!RegExp(r'^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?$')
+          .hasMatch(column.type.trim())) {
+        throw StateError('Invalid SQL type `${column.type}`.');
+      }
+    }
+    for (final key in schema.primaryKeys) {
+      _validateSqlIdentifier(key, 'primary key');
+      if (!columnNames.contains(key.toLowerCase())) {
+        throw StateError(
+          'Primary key `$key` is missing from `${schema.tableName}`.',
+        );
+      }
+    }
+    for (final index in schema.indexes) {
+      _validateSqlIdentifier(index, 'index column');
+      if (!columnNames.contains(index.toLowerCase())) {
+        throw StateError(
+            'Index column `$index` is missing from `${schema.tableName}`.');
+      }
+    }
+  }
+
+  String _createTableSql(TableSchema schema, {String? tableName}) {
+    final name = tableName ?? schema.tableName;
+    _validateSqlIdentifier(name, 'table');
+    final definitions = schema.columns.map((column) {
+      final notNull = column.notNull ? ' NOT NULL' : '';
+      return '${column.name} ${column.type.trim().toUpperCase()}$notNull';
+    }).toList();
+    if (schema.primaryKeys.isNotEmpty) {
+      definitions.add('PRIMARY KEY (${schema.primaryKeys.join(', ')})');
+    }
+    return 'CREATE TABLE $name (${definitions.join(', ')})';
+  }
+
+  Future<bool> _schemaDiffers(DatabaseExecutor db, TableSchema schema) async {
+    final rows = await db.rawQuery('PRAGMA table_info(${schema.tableName})');
+    if (rows.length != schema.columns.length) return true;
+    final localColumns = {
+      for (final row in rows) (row['name'] as String).toLowerCase(): row,
+    };
+    for (final column in schema.columns) {
+      final local = localColumns[column.name.toLowerCase()];
+      if (local == null) return true;
+      final localType = (local['type'] as String? ?? '').trim().toUpperCase();
+      if (localType != column.type.trim().toUpperCase()) return true;
+      if ((local['notnull'] as int? ?? 0) != (column.notNull ? 1 : 0)) {
+        return true;
+      }
+    }
+    final localPrimaryKeys = rows
+        .where((row) => (row['pk'] as int? ?? 0) > 0)
+        .toList()
+      ..sort((a, b) => (a['pk'] as int).compareTo(b['pk'] as int));
+    final localKeys = localPrimaryKeys
+        .map((row) => (row['name'] as String).toLowerCase())
+        .toList();
+    final remoteKeys =
+        schema.primaryKeys.map((key) => key.toLowerCase()).toList();
+    if (localKeys.length != remoteKeys.length) return true;
+    for (var index = 0; index < localKeys.length; index++) {
+      if (localKeys[index] != remoteKeys[index]) return true;
+    }
+    return false;
+  }
+
+  Future<void> _rebuildTable(Transaction txn, TableSchema schema) async {
+    final temporaryName = '${schema.tableName}__sync_rebuild';
+    _validateSqlIdentifier(temporaryName, 'temporary table');
+    if (await _existsTable(txn, temporaryName)) {
+      throw StateError('Temporary table `$temporaryName` already exists.');
+    }
+
+    final oldColumns =
+        await txn.rawQuery('PRAGMA table_info(${schema.tableName})');
+    final oldNames = oldColumns
+        .map((column) => (column['name'] as String).toLowerCase())
+        .toSet();
+    final copyColumns = schema.columns
+        .where((column) => oldNames.contains(column.name.toLowerCase()))
+        .map((column) => column.name)
+        .toList();
+
+    await txn.execute(_createTableSql(schema, tableName: temporaryName));
+    if (copyColumns.isNotEmpty) {
+      final columns = copyColumns.join(', ');
+      await txn.execute(
+        'INSERT INTO $temporaryName ($columns) '
+        'SELECT $columns FROM ${schema.tableName}',
+      );
+    }
+    await txn.execute('DROP TABLE ${schema.tableName}');
+    await txn.execute(
+      'ALTER TABLE $temporaryName RENAME TO ${schema.tableName}',
+    );
+  }
+
+  Future<void> _reconcileIndexes(
+    DatabaseExecutor db,
+    TableSchema schema,
+  ) async {
+    final prefix = 'idx_${schema.tableName}_';
+    final expectedNames = schema.indexes
+        .map((column) => '$prefix${column.toLowerCase()}')
+        .toSet();
+    final existing = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?",
+      [schema.tableName],
+    );
+    for (final row in existing) {
+      final name = row['name'] as String;
+      if (name.startsWith(prefix) && !expectedNames.contains(name)) {
+        await db.execute('DROP INDEX $name');
+      }
+    }
+    for (final column in schema.indexes) {
+      final indexName = '$prefix${column.toLowerCase()}';
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS $indexName '
+        'ON ${schema.tableName} (${column.toLowerCase()})',
+      );
     }
   }
 

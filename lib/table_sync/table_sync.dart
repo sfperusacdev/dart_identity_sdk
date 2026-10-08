@@ -1,6 +1,7 @@
 export 'models/sync_info.dart';
 export 'models/sync_request.dart';
 export 'models/sync_response.dart';
+export 'models/table_schema.dart';
 export 'models/table_script.dart';
 export 'table_sync_bloc.dart';
 export 'table_sync_config.dart';
