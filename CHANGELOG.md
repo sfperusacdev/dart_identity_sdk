@@ -561,3 +561,9 @@
 - Updates table synchronization to consume the V2 schema metadata.
 - Creates and reconciles the local SQLite schema, including columns, types, constraints, and indexes.
 - Applies schema changes transactionally and preserves synchronization metadata.
+
+## 5.26.7
+
+- Agrega búsqueda por nombre en la lista de tablas SQLite.
+- Agrega búsqueda de registros en todas las filas de una tabla, con paginación de resultados.
+- Reduce de 100 a 50 los registros por página y optimiza su visualización con carga de filas bajo demanda.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dart_identity_sdk/kdialogs/kdialogs.dart';
 import 'package:dart_identity_sdk/sqlite/connection.dart';
 import 'package:dart_identity_sdk/widgets/query/query_controller.dart';
@@ -63,6 +65,8 @@ class _SqliteTablesView extends StatefulWidget {
 
 class _SqliteTablesViewState extends State<_SqliteTablesView> {
   late final QueryController<List<_SqliteTableInfo>, void> _controller;
+  bool _isSearching = false;
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -120,8 +124,27 @@ class _SqliteTablesViewState extends State<_SqliteTablesView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tablas SQLite'),
+        title: _isSearching
+            ? TextField(
+                key: const ValueKey('sqlite-tables-search-field'),
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Buscar tablas',
+                  border: InputBorder.none,
+                ),
+                onChanged: (value) => setState(() => _searchQuery = value),
+              )
+            : const Text('Tablas SQLite'),
         actions: [
+          IconButton(
+            key: const ValueKey('sqlite-tables-search-button'),
+            tooltip: _isSearching ? 'Cerrar búsqueda' : 'Buscar tablas',
+            onPressed: () => setState(() {
+              _isSearching = !_isSearching;
+              _searchQuery = '';
+            }),
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+          ),
           IconButton(
             tooltip: 'Refrescar',
             onPressed: () => _controller.refresh(silent: false),
@@ -133,14 +156,25 @@ class _SqliteTablesViewState extends State<_SqliteTablesView> {
         controller: _controller,
         emptyPlaceholderMessage: 'No hay tablas SQLite',
         builder: (context, tables) {
+          final query = _searchQuery.trim().toLowerCase();
+          final filteredTables = query.isEmpty
+              ? tables
+              : tables
+                  .where((table) => table.name.toLowerCase().contains(query))
+                  .toList();
+
+          if (filteredTables.isEmpty) {
+            return const Center(child: Text('No se encontraron tablas'));
+          }
+
           return RefreshIndicator(
             onRefresh: () => _controller.refresh(),
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: tables.length,
+              itemCount: filteredTables.length,
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (context, index) {
-                final table = tables[index];
+                final table = filteredTables[index];
                 return ListTile(
                   leading: const Icon(Icons.table_chart_outlined),
                   title: Text(table.name),
@@ -193,8 +227,11 @@ class _SqliteTableDetailPage extends StatefulWidget {
 }
 
 class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
-  static const _limit = 100;
+  static const _limit = 50;
   int _page = 0;
+  bool _isSearching = false;
+  String _searchQuery = '';
+  Timer? _searchTimer;
   late final QueryController<_SqliteTableData, void> _controller;
 
   @override
@@ -205,19 +242,59 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _controller.close();
     super.dispose();
   }
 
+  void _onSearchChanged(String value) {
+    _searchTimer?.cancel();
+    setState(() {
+      _searchQuery = value;
+      _page = 0;
+    });
+    _searchTimer = Timer(const Duration(milliseconds: 300), () {
+      _controller.refresh(silent: false);
+    });
+  }
+
+  void _toggleSearch() {
+    _searchTimer?.cancel();
+    setState(() {
+      _isSearching = !_isSearching;
+      _searchQuery = '';
+      _page = 0;
+    });
+    _controller.refresh(silent: false);
+  }
+
   Future<_SqliteTableData> _loadData() async {
+    final searchQuery = _searchQuery.trim();
     final db = await LiteConnection.getConnection();
     final quotedName = _quoteIdentifier(widget.tableName);
     final offset = _page * _limit;
-    final identifier = await _findRecordIdentifier(quotedName);
+    final columns = await db.rawQuery('PRAGMA table_info($quotedName)');
+    final identifier = _findRecordIdentifier(columns);
+    final columnNames = columns.map((column) => column['name'] as String).toList();
+    final where = searchQuery.isEmpty
+        ? ''
+        : columnNames.isEmpty
+            ? ' WHERE 0'
+            : ' WHERE ${columnNames.map((name) => 'instr(lower(CAST(${_quoteIdentifier(name)} AS TEXT)), lower(?)) > 0').join(' OR ')}';
+    final arguments = searchQuery.isEmpty
+        ? null
+        : List<Object?>.filled(columnNames.length, searchQuery);
     final countRows = await db.rawQuery(
-      'SELECT COUNT(*) AS total FROM $quotedName',
+      'SELECT COUNT(*) AS total FROM $quotedName$where',
+      arguments,
     );
-    final rows = await _loadRows(quotedName, offset, identifier);
+    final rows = await _loadRows(
+      quotedName,
+      offset,
+      identifier,
+      where,
+      arguments,
+    );
     return _SqliteTableData(
       rows: rows,
       totalRows: (countRows.first['total'] as int?) ?? 0,
@@ -227,9 +304,7 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
     );
   }
 
-  Future<_RecordIdentifier?> _findRecordIdentifier(String quotedName) async {
-    final db = await LiteConnection.getConnection();
-    final columns = await db.rawQuery('PRAGMA table_info($quotedName)');
+  _RecordIdentifier? _findRecordIdentifier(List<Map<String, Object?>> columns) {
     final pkColumns = columns.where((column) => column['pk'] != 0).toList();
     if (pkColumns.length == 1) {
       return _RecordIdentifier(
@@ -244,16 +319,22 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
     String quotedName,
     int offset,
     _RecordIdentifier? identifier,
+    String where,
+    List<Object?>? arguments,
   ) async {
     final db = await LiteConnection.getConnection();
     final select = identifier?.isRowId == true ? 'rowid AS $_rowIdAlias, *' : '*';
     try {
       return db.rawQuery(
-        'SELECT $select FROM $quotedName LIMIT $_limit OFFSET $offset',
+        'SELECT $select FROM $quotedName$where LIMIT $_limit OFFSET $offset',
+        arguments,
       );
     } catch (_) {
       if (identifier?.isRowId != true) rethrow;
-      return db.rawQuery('SELECT * FROM $quotedName LIMIT $_limit OFFSET $offset');
+      return db.rawQuery(
+        'SELECT * FROM $quotedName$where LIMIT $_limit OFFSET $offset',
+        arguments,
+      );
     }
   }
 
@@ -306,8 +387,24 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.tableName),
+        title: _isSearching
+            ? TextField(
+                key: const ValueKey('sqlite-records-search-field'),
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Buscar registros',
+                  border: InputBorder.none,
+                ),
+                onChanged: _onSearchChanged,
+              )
+            : Text(widget.tableName),
         actions: [
+          IconButton(
+            key: const ValueKey('sqlite-records-search-button'),
+            tooltip: _isSearching ? 'Cerrar búsqueda' : 'Buscar registros',
+            onPressed: _toggleSearch,
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+          ),
           IconButton(
             tooltip: 'Refrescar',
             onPressed: () => _controller.refresh(silent: false),
@@ -319,10 +416,9 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
         controller: _controller,
         showEmptyPlaceholder: false,
         builder: (context, data) {
-          return RefreshIndicator(
-            onRefresh: () => _controller.refresh(),
-            child: ListView(
-              padding: const EdgeInsets.all(8),
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
               children: [
                 Row(
                   children: [
@@ -339,19 +435,31 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                if (data.rows.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('La tabla no tiene registros'),
-                    ),
-                  )
-                else
-                  _RowsCard(
-                    rows: data.rows,
-                    canDelete: data.identifier != null,
-                    onDelete: (row) => _deleteRecord(data, row),
-                  ),
+                Expanded(
+                  child: data.rows.isEmpty
+                      ? RefreshIndicator(
+                          onRefresh: () => _controller.refresh(),
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(_searchQuery.trim().isEmpty
+                                      ? 'La tabla no tiene registros'
+                                      : 'No se encontraron registros'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : _RowsCard(
+                          rows: data.rows,
+                          canDelete: data.identifier != null,
+                          onDelete: (row) => _deleteRecord(data, row),
+                          onRefresh: () => _controller.refresh(),
+                        ),
+                ),
                 const SizedBox(height: 8),
                 _PaginationControls(
                   data: data,
@@ -419,68 +527,109 @@ class _PaginationControls extends StatelessWidget {
 }
 
 class _RowsCard extends StatelessWidget {
+  static const _columnWidth = 200.0;
+  static const _actionWidth = 56.0;
+
   final List<Map<String, Object?>> rows;
   final bool canDelete;
   final void Function(Map<String, Object?> row) onDelete;
+  final Future<void> Function() onRefresh;
 
   const _RowsCard({
     required this.rows,
     required this.canDelete,
     required this.onDelete,
+    required this.onRefresh,
   });
 
   @override
   Widget build(BuildContext context) {
     final keys = rows.first.keys.where((key) => key != _rowIdAlias).toList();
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          columns: [
-            if (canDelete) const DataColumn(label: Text('')),
-            ...keys.map((key) => DataColumn(label: Text(key))),
-          ],
-          rows: rows.map((row) {
-            return DataRow(
-              cells: [
-                if (canDelete)
-                  DataCell(
-                    PopupMenuButton<_SqliteRecordAction>(
-                      tooltip: 'Acciones',
-                      onSelected: (action) {
-                        if (action == _SqliteRecordAction.delete) {
-                          onDelete(row);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: _SqliteRecordAction.delete,
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete, color: Colors.red, size: 20),
-                              SizedBox(width: 12),
-                              Text('Eliminar registro'),
-                            ],
-                          ),
-                        ),
+    final tableWidth = keys.length * _columnWidth + (canDelete ? _actionWidth : 0);
+    return LayoutBuilder(
+      builder: (context, constraints) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: tableWidth > constraints.maxWidth
+                ? tableWidth
+                : constraints.maxWidth,
+            child: RefreshIndicator(
+              onRefresh: onRefresh,
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                itemExtent: 52,
+                itemCount: rows.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Row(
+                      children: [
+                        if (canDelete) const SizedBox(width: _actionWidth),
+                        ...keys.map((key) => _cell(key, header: true)),
                       ],
-                    ),
-                  ),
-                ...keys.map((key) {
-                  return DataCell(
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 220),
-                      child: Text(
-                        _formatValue(row[key]),
-                        overflow: TextOverflow.ellipsis,
+                    );
+                  }
+
+                  final row = rows[index - 1];
+                  return Column(
+                    children: [
+                      const Divider(height: 1),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            if (canDelete)
+                              SizedBox(
+                                width: _actionWidth,
+                                child: PopupMenuButton<_SqliteRecordAction>(
+                                  tooltip: 'Acciones',
+                                  onSelected: (action) {
+                                    if (action == _SqliteRecordAction.delete) {
+                                      onDelete(row);
+                                    }
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(
+                                      value: _SqliteRecordAction.delete,
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.delete, color: Colors.red, size: 20),
+                                          SizedBox(width: 12),
+                                          Text('Eliminar registro'),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ...keys.map((key) => _cell(_formatValue(row[key]))),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   );
-                }),
-              ],
-            );
-          }).toList(),
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cell(String value, {bool header = false}) {
+    return SizedBox(
+      width: _columnWidth,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: header ? const TextStyle(fontWeight: FontWeight.bold) : null,
+          ),
         ),
       ),
     );
