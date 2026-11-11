@@ -18,15 +18,15 @@ class TableSyncService {
   const TableSyncService({String? serviceID})
       : serviceID = serviceID ?? defaultTableSyncServiceID;
 
-  Future<void> syncGroup(TableSyncGroup group) async {
+  Future<void> syncGroup(TableSyncGroup group,
+      {bool checkConnectivity = true}) async {
     LOG.printInfo([
       'TABLE_SYNC_SERVICE',
       'group started',
       'service=$serviceID',
       'tables=${group.tables.join(',')}',
     ]);
-    final connected = await InternetService.hasInternet();
-    if (!connected) {
+    if (checkConnectivity && !await InternetService.hasInternet()) {
       LOG.printWarn(['TABLE_SYNC_SERVICE', 'group skipped', 'no internet']);
       throw StateError('No hay conexión a internet.');
     }

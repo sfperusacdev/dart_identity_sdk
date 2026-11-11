@@ -7,6 +7,7 @@ import 'package:dart_identity_sdk/kdialogs/src/show_async_progress.dart';
 import 'package:dart_identity_sdk/kdialogs/src/show_basic_options.dart';
 import 'package:dart_identity_sdk/kdialogs/src/show_confirmation.dart';
 import 'package:dart_identity_sdk/styles/text.dart';
+import 'package:dart_identity_sdk/utils/internet.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 part 'clip.dart';
@@ -40,15 +41,52 @@ class DefaultHomePage extends StatefulWidget {
   State<DefaultHomePage> createState() => _DefaultHomePageState();
 }
 
-class _DefaultHomePageState extends State<DefaultHomePage> {
+class _DefaultHomePageState extends State<DefaultHomePage>
+    with WidgetsBindingObserver {
+  static bool _dialogCheckedThisOpening = false;
   DateTime? backPressTime;
+
+  void _handleExpiredSession() {
+    if (mounted && !SessionManagerSDK.hasValidSession()) {
+      SessionManagerSDK.logout(context,
+          onSessionEnding: widget.onSessionEnding);
+    }
+  }
+
+  void _handleRejectedSession() {
+    if (mounted) {
+      SessionManagerSDK.logout(context,
+          onSessionEnding: widget.onSessionEnding);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    SessionManagerSDK.onSessionExpired = _handleExpiredSession;
+    SessionManagerSDK.onSessionRejected = _handleRejectedSession;
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _handleSessionValidation(context),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (!SessionManagerSDK.hasValidSession()) {
+      _handleExpiredSession();
+    } else {
+      SessionManagerSDK.resumeSession();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    SessionManagerSDK.onSessionExpired = null;
+    SessionManagerSDK.onSessionRejected = null;
+    super.dispose();
   }
 
   @override
@@ -282,7 +320,7 @@ class _DefaultHomePageState extends State<DefaultHomePage> {
         return true;
       },
       onSuccess: (_) {
-        if (!context.mounted) return;
+        if (!context.mounted || !SessionManagerSDK.hasValidSession()) return;
         _showInitialSyncDialogIfNeeded(context);
       },
     );
@@ -304,7 +342,12 @@ class _DefaultHomePageState extends State<DefaultHomePage> {
       }
 
       if (context.mounted) {
-        await widget.onSessionReady?.call(context);
+        try {
+          await widget.onSessionReady?.call(context);
+        } catch (error) {
+          if (await InternetService.hasInternet()) rethrow;
+          LOG.printWarn(['Session preparation deferred while offline', error]);
+        }
       }
 
       if (context.mounted) {
@@ -323,7 +366,7 @@ class _DefaultHomePageState extends State<DefaultHomePage> {
         ); // Solo no lo muevas; aleja tus garras de ahi
       }
     } catch (err) {
-      if (context.mounted) {
+      if (context.mounted && !SessionManagerSDK.hasValidSession()) {
         await SessionManagerSDK.logout(context);
       }
       rethrow;
@@ -331,17 +374,34 @@ class _DefaultHomePageState extends State<DefaultHomePage> {
   }
 
   Future<void> _showInitialSyncDialogIfNeeded(BuildContext context) async {
+    if (_dialogCheckedThisOpening) return;
+    _dialogCheckedThisOpening = true;
     final preferenceKey = widget.showSyncDialogPreferenceKey;
     final tableSyncBloc = maybeTableSyncBloc(context);
     if (preferenceKey == null || preferenceKey.trim().isEmpty) return;
     if (tableSyncBloc == null) return;
 
     final enabled = AppPreferences.readBool(preferenceKey);
-    final firstOpen = SessionManagerSDK.ifFirstOpen;
-    if (!enabled || !firstOpen) return;
+    if (!enabled || !SessionManagerSDK.hasValidSession()) return;
+
+    final today = DateUtils.dateOnly(DateTime.now()).toIso8601String();
+    final key =
+        'table_sync_dialog_last_shown_${SessionManagerSDK.getProfileID() ?? SessionManagerSDK.getUsername() ?? ''}';
+    if (AppPreferences.private.getString(key) == today) return;
+    if (!await InternetService.hasInternet() || !context.mounted) return;
+    // Mark only after checking connectivity, so an offline opening remains due.
+    await AppPreferences.private.setString(key, today);
+    if (!context.mounted) return;
 
     LOG.printInfo(['TABLE_SYNC', 'home show initial sync dialog']);
-    await showTableSyncDialog(context);
+    // Startup groups already sync through startConfiguredGroups(). Do not sync
+    // them a second time just because the status dialog opened.
+    for (final groupID in tableSyncBloc.groupIDs) {
+      if (!tableSyncBloc.group(groupID).syncOnStart) {
+        tableSyncBloc.syncGroup(groupID);
+      }
+    }
+    await showTableSyncDialog(context, syncOnInit: false);
   }
 
   void _showSelectSucursalDialog(BuildContext context) async {

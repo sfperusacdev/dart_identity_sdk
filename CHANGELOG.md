@@ -567,3 +567,10 @@
 - Agrega búsqueda por nombre en la lista de tablas SQLite.
 - Agrega búsqueda de registros en todas las filas de una tabla, con paginación de resultados.
 - Reduce de 100 a 50 los registros por página y optimiza su visualización con carga de filas bajo demanda.
+
+## 5.26.8
+
+- Valida la sesión con el vencimiento `exp` del JWT en lugar del cambio de día; conserva la regla personalizada de validación.
+- Renueva el token automáticamente antes de vencer, incluso después de restaurar una sesión, sin cerrar sesiones vigentes por falta de conexión.
+- Muestra el diálogo de sincronización una vez al día solo al abrir la app con conectividad, sin interrumpir al usuario al reconectar.
+- Espacia los intentos automáticos de sincronización tras fallos de conexión, sin limitar la sincronización manual.

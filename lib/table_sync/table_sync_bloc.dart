@@ -6,14 +6,21 @@ import 'package:dart_identity_sdk/table_sync/table_sync_config.dart';
 import 'package:dart_identity_sdk/table_sync/table_sync_group.dart';
 import 'package:dart_identity_sdk/table_sync/table_sync_service.dart';
 import 'package:dart_identity_sdk/table_sync/table_sync_state.dart';
+import 'package:dart_identity_sdk/utils/internet.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class TableSyncBloc extends Cubit<TableSyncState> {
   final TableSyncConfig config;
+  final Future<bool> Function() _hasInternet;
   final Map<String, Timer> _timers = {};
   final Set<String> _runningGroups = {};
+  DateTime? _offlineUntil;
+  int _offlineFailures = 0;
+  Future<bool>? _connectivityCheck;
 
-  TableSyncBloc(this.config) : super(_initialState(config));
+  TableSyncBloc(this.config, {Future<bool> Function()? hasInternet})
+      : _hasInternet = hasInternet ?? InternetService.hasInternet,
+        super(_initialState(config));
 
   List<String> get groupIDs => config.groups.keys.toList(growable: false);
 
@@ -72,7 +79,11 @@ class TableSyncBloc extends Cubit<TableSyncState> {
     }
   }
 
-  Future<void> syncGroup(String groupID) async {
+  Future<void> syncGroup(String groupID) =>
+      _syncGroup(groupID, checkConnectivity: true);
+
+  Future<void> _syncGroup(String groupID,
+      {required bool checkConnectivity}) async {
     LOG.printInfo(['TABLE_SYNC', groupID, 'manual sync requested']);
     if (_runningGroups.contains(groupID)) {
       LOG.printWarn(['TABLE_SYNC', groupID, 'ignored', 'already running']);
@@ -100,7 +111,7 @@ class TableSyncBloc extends Cubit<TableSyncState> {
       ]);
       await TableSyncService(
         serviceID: groupConfig.serviceID ?? config.defaultServiceID,
-      ).syncGroup(groupConfig);
+      ).syncGroup(groupConfig, checkConnectivity: checkConnectivity);
       final now = DateTime.now();
       await AppPreferences.private
           .setString(_lastRunKey(groupID), now.toIso8601String());
@@ -129,6 +140,37 @@ class TableSyncBloc extends Cubit<TableSyncState> {
     } finally {
       _runningGroups.remove(groupID);
     }
+  }
+
+  Future<void> _syncAutomatically(String groupID) async {
+    if (_offlineUntil != null && DateTime.now().isBefore(_offlineUntil!)) {
+      return;
+    }
+    final check = _connectivityCheck ??= _hasInternet();
+    final connected = await check;
+    if (identical(_connectivityCheck, check)) _connectivityCheck = null;
+    if (_offlineUntil != null && DateTime.now().isBefore(_offlineUntil!)) {
+      return;
+    }
+    if (!connected) {
+      _pauseAutomaticAttempts();
+      return;
+    }
+    await _syncGroup(groupID, checkConnectivity: false);
+    if (state.group(groupID).hasError) {
+      _pauseAutomaticAttempts();
+    } else {
+      _offlineFailures = 0;
+      _offlineUntil = null;
+    }
+  }
+
+  void _pauseAutomaticAttempts() {
+    _offlineFailures++;
+    // Shared cooldown across groups; timers do not accumulate missed runs.
+    final minutes = 5 * (1 << (_offlineFailures - 1).clamp(0, 3));
+    _offlineUntil = DateTime.now().add(Duration(minutes: minutes));
+    LOG.printWarn('TABLE_SYNC automatic attempts paused for $minutes minutes');
   }
 
   Future<void> _keepVisible(DateTime startedAt) async {
@@ -176,14 +218,14 @@ class TableSyncBloc extends Cubit<TableSyncState> {
       if (state.group(entry.key).autoSyncEnabled) {
         await startGroup(entry.key, syncOnStart: entry.value.syncOnStart);
       } else if (entry.value.syncOnStart) {
-        await syncGroup(entry.key);
+        await _syncAutomatically(entry.key);
       }
     }
   }
 
   Future<void> syncStartupGroups() async {
     for (final entry in config.groups.entries) {
-      if (entry.value.syncOnStart) await syncGroup(entry.key);
+      if (entry.value.syncOnStart) await _syncAutomatically(entry.key);
     }
   }
 
@@ -191,14 +233,14 @@ class TableSyncBloc extends Cubit<TableSyncState> {
     final groupState = state.group(groupID);
     if (!groupState.autoSyncEnabled) return;
     if (_timers[groupID] != null) {
-      if (syncOnStart) await syncGroup(groupID);
+      if (syncOnStart) await _syncAutomatically(groupID);
       return;
     }
 
     _timers[groupID] =
-        Timer.periodic(every(groupID), (_) => syncGroup(groupID));
+        Timer.periodic(every(groupID), (_) => _syncAutomatically(groupID));
     LOG.printInfo('$groupID: table sync timer started');
-    if (syncOnStart) await syncGroup(groupID);
+    if (syncOnStart) await _syncAutomatically(groupID);
   }
 
   Future<void> stopAll() async {

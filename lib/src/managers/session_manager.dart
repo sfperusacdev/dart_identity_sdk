@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dart_identity_sdk/dart_identity_sdk.dart';
 import 'package:dart_identity_sdk/kdialogs/src/show_basic_options.dart';
 import 'package:dart_identity_sdk/kdialogs/src/show_bottom_alert.dart';
 import 'package:dart_identity_sdk/src/entities/refresh_token_response.dart';
+import 'package:dart_identity_sdk/src/managers/jwt_expiration.dart';
 import 'package:dart_identity_sdk/src/pages/login/login_page.dart';
 import 'package:dart_identity_sdk/sqlite/connection.dart';
 import 'package:flutter/foundation.dart';
@@ -10,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart' as intl;
 
 const _sessionStorageKey = "dart_identity_sdk_session_storage";
 
@@ -26,6 +27,11 @@ class SessionManagerSDK {
 
   static IdentitySessionResponse? _session;
   static String? _identityURL;
+  static Timer? _refreshTimer;
+  static Timer? _expiryTimer;
+  static Future<void>? _refreshInFlight;
+  static VoidCallback? onSessionExpired;
+  static VoidCallback? onSessionRejected;
 
   static bool _firstOpen = false;
 
@@ -51,6 +57,7 @@ class SessionManagerSDK {
 
   static void setSessionValidityRule(SessionValidityEvaluator rule) {
     _sessionValidityRule = rule;
+    _scheduleTokenRefresh();
   }
 
   static String? readFromEnv(String serviceID) {
@@ -142,9 +149,52 @@ class SessionManagerSDK {
       if (lastLogin == null) return false;
       return _sessionValidityRule!(lastLogin, session);
     }
-    final last = intl.DateFormat('yyyy-MM-dd').format(lastLogin!.toLocal());
-    final now = intl.DateFormat('yyyy-MM-dd').format(DateTime.now().toLocal());
-    return now == last;
+    final expiration = jwtExpiration(session.token);
+    return expiration != null && DateTime.now().isBefore(expiration);
+  }
+
+  /// Restores refresh scheduling after preferences and the licence provider load.
+  static void resumeSession() => _scheduleTokenRefresh();
+
+  static void _scheduleTokenRefresh() {
+    _refreshTimer?.cancel();
+    _expiryTimer?.cancel();
+    if (_sessionValidityRule != null) return;
+    final expiration = jwtExpiration(getCurrentSession()?.token);
+    if (expiration == null || !hasValidSession()) return;
+    final remaining = expiration.difference(DateTime.now());
+    _expiryTimer = Timer(remaining, () => onSessionExpired?.call());
+    final advance = remaining > const Duration(minutes: 5)
+        ? const Duration(minutes: 5)
+        : Duration(microseconds: remaining.inMicroseconds ~/ 2);
+    _refreshTimer = Timer(remaining - advance, _refreshAutomatically);
+  }
+
+  static Future<void> _refreshAutomatically() async {
+    if (!hasValidSession()) return;
+    try {
+      await refreshToken();
+    } catch (error) {
+      LOG.printWarn('Token refresh failed: $error');
+      if (error is _ApiErrorResponse &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        onSessionRejected?.call();
+        return;
+      }
+      if (!hasValidSession()) {
+        onSessionExpired?.call();
+        return;
+      }
+      final expiration = jwtExpiration(getCurrentSession()?.token)!;
+      final remaining = expiration.difference(DateTime.now());
+      // Do not retry indefinitely or after the token has expired.
+      final retry = remaining < const Duration(minutes: 1)
+          ? remaining
+          : const Duration(minutes: 1);
+      if (retry > Duration.zero) {
+        _refreshTimer = Timer(retry, _refreshAutomatically);
+      }
+    }
   }
 
   @Deprecated(
@@ -241,6 +291,8 @@ class SessionManagerSDK {
     BuildContext context, {
     Future<void> Function(BuildContext context)? onSessionEnding,
   }) async {
+    _refreshTimer?.cancel();
+    _expiryTimer?.cancel();
     _session = null;
     await AppPreferences.global.remove(_sessionStorageKey);
     if (context.mounted) await onSessionEnding?.call(context);
@@ -287,17 +339,35 @@ class SessionManagerSDK {
   static bool get ifFirstOpen => _firstOpen;
 
   static Future<void> refreshToken() async {
+    if (_refreshInFlight != null) return _refreshInFlight;
+    final future = _performRefresh();
+    _refreshInFlight = future;
+    try {
+      await future;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  static Future<void> _performRefresh() async {
     final currentSession = getCurrentSession();
     if (currentSession == null || !hasValidSession()) return;
-    final uri = Uri.tryParse("$_identityURL/refresh-token");
-    if (uri == null) {
-      throw Exception("($_identityURL/refresh-token), no es una url valida");
-    }
+    final loginUrl = _identityURL ??
+        ApiService.buildUri(
+          await LicenceManagerSDK.identityUrl(),
+          '/v1/login',
+        ).toString();
+    final uri = Uri.parse('$loginUrl/refresh-token');
 
     final response = await _refreshTokenRequest(
       uri: uri,
       currentToken: currentSession.token ?? "",
     );
+
+    if (_sessionValidityRule == null &&
+        (jwtExpiration(response.token)?.isAfter(DateTime.now()) != true)) {
+      throw const FormatException('The refreshed token has no valid expiry');
+    }
 
     final updated = currentSession.copyWith(
       token: response.token,
@@ -305,12 +375,15 @@ class SessionManagerSDK {
       timeStamp: response.timeStamp,
     );
 
-    await _persistSession(updated);
+    if (identical(currentSession, getCurrentSession())) {
+      await _persistSession(updated);
+    }
   }
 
   static Future<void> _persistSession(IdentitySessionResponse session) async {
     await AppPreferences.global.setString(_sessionStorageKey, session.toJson());
     _session = session;
+    _scheduleTokenRefresh();
   }
 
   static Future<bool> validateMinimumSessionRequirements(
@@ -361,7 +434,8 @@ class SessionManagerSDK {
 
 class _ApiErrorResponse implements Exception {
   final String _message;
-  _ApiErrorResponse(this._message);
+  final int statusCode;
+  _ApiErrorResponse(this._message, this.statusCode);
   @override
   String toString() => _message;
 }
@@ -378,11 +452,12 @@ Future<RefreshTokenResponse> _refreshTokenRequest({
         "Content-Type": "application/json",
         'Authorization': currentToken
       },
-    );
+    ).timeout(const Duration(seconds: 10));
     final decoded = json.decode(response.body);
     if ((response.statusCode / 100).truncate() != 2) {
       throw _ApiErrorResponse(
-          decoded["message"] ?? 'Error desconocido en la API.');
+          decoded["message"] ?? 'Error desconocido en la API.',
+          response.statusCode);
     }
     return RefreshTokenResponse.fromMap(decoded["data"]);
   } catch (e) {
@@ -416,7 +491,8 @@ Future _postLoginRequest({
     final decoded = json.decode(response.body);
     if ((response.statusCode / 100).truncate() != 2) {
       throw _ApiErrorResponse(
-          decoded["message"] ?? 'Error desconocido en la API.');
+          decoded["message"] ?? 'Error desconocido en la API.',
+          response.statusCode);
     }
     return decoded["data"];
   } catch (e) {

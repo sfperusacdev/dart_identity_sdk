@@ -91,6 +91,8 @@ Future<bool> initializeIdentityDependencies({
     LOG.printError(e.toString());
   }
 
+  SessionManagerSDK.resumeSession();
+
   // Connects to the local database using the current session's company domain, if available
   if (SessionManagerSDK.hasValidSession()) {
     final session = SessionManagerSDK.getCurrentSession();
