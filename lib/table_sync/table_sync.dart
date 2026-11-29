@@ -1,4 +1,5 @@
 export 'models/sync_info.dart';
+export 'sync_pending.dart';
 export 'models/sync_request.dart';
 export 'models/sync_response.dart';
 export 'models/table_schema.dart';

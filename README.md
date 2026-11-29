@@ -1,5 +1,9 @@
 ## JUST PLAY SDK
 
+El motor de sincronización Dart puro vive en `lib/table_sync/core/`, junto a
+los adaptadores Flutter de `lib/table_sync/`. El SDK no depende del paquete
+`table_sync_core`; ese paquete es una copia generada para el laboratorio.
+
 ## Referencia temporal
 
 `TimeManagerSDK` está activo por defecto mediante
