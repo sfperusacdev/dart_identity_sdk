@@ -64,7 +64,7 @@ class _TimeUncertaintyState extends State<_TimeUncertainty> {
       builder: (context, snapshot) {
         final uncertainty = TimeManagerSDK.status.uncertaintyMilliseconds;
         return Text(
-          uncertainty == null ? '—' : '±$uncertainty ms',
+          uncertainty == null ? '—' : '±${uncertainty.toStringAsFixed(4)} ms',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Colors.white,
               ),
