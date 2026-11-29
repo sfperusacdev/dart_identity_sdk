@@ -152,6 +152,12 @@ class TableSyncService {
     }
 
     await _reconcileIndexes(txn, schema);
+    if (!schema.readOnly &&
+        schema.columns.any((column) => column.name == 'deleted_at') &&
+        !await _hasColumn(txn, schema.tableName, '_sync_pending')) {
+      await txn.execute('ALTER TABLE ${schema.tableName} '
+          'ADD COLUMN _sync_pending INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   Future<void> _saveSyncMetadata(
@@ -208,6 +214,9 @@ class TableSyncService {
     }
     final columnNames = <String>{};
     for (final column in schema.columns) {
+      if (column.name.toLowerCase() == '_sync_pending') {
+        throw StateError('_sync_pending is reserved for local metadata.');
+      }
       _validateSqlIdentifier(column.name, 'column');
       if (!columnNames.add(column.name.toLowerCase())) {
         throw StateError(
@@ -251,7 +260,10 @@ class TableSyncService {
 
   Future<bool> _schemaDiffers(DatabaseExecutor db, TableSchema schema) async {
     final rows = await db.rawQuery('PRAGMA table_info(${schema.tableName})');
-    if (rows.length != schema.columns.length) return true;
+    if (rows.where((row) => row['name'] != '_sync_pending').length !=
+        schema.columns.length) {
+      return true;
+    }
     final localColumns = {
       for (final row in rows) (row['name'] as String).toLowerCase(): row,
     };
@@ -298,6 +310,11 @@ class TableSyncService {
         .toList();
 
     await txn.execute(_createTableSql(schema, tableName: temporaryName));
+    if (oldNames.contains('_sync_pending')) {
+      await txn.execute('ALTER TABLE $temporaryName '
+          'ADD COLUMN _sync_pending INTEGER NOT NULL DEFAULT 0');
+      copyColumns.add('_sync_pending');
+    }
     if (copyColumns.isNotEmpty) {
       final columns = copyColumns.join(', ');
       await txn.execute(
@@ -364,6 +381,15 @@ class TableSyncService {
     final unixMill = _now().millisecondsSinceEpoch;
     final conn = await _getConnection();
     var localPayload = <Map<String, Object?>>[];
+    final columns = await conn.rawQuery('PRAGMA table_info($tableName)');
+    final tracked = columns.any((column) => column['name'] == '_sync_pending');
+    final editable = !info.readOnly &&
+        tracked &&
+        columns.any((column) => column['name'] == 'deleted_at');
+    final primaryKeys = columns
+        .where((column) => (column['pk'] as int) > 0)
+        .map((column) => column['name'] as String)
+        .toList();
 
     _log.printInfo([
       'TABLE_SYNC_SERVICE',
@@ -374,11 +400,10 @@ class TableSyncService {
       'writeOnly=${info.writeOnly}',
     ]);
 
-    if (!info.readOnly) {
+    if (editable) {
       localPayload = await conn.query(
         tableName,
-        where: 'sync_at > ? and sync_at <= ?',
-        whereArgs: [info.syncAt, unixMill],
+        where: '_sync_pending > 0',
       );
     }
     _log.printInfo(
@@ -388,9 +413,24 @@ class TableSyncService {
       SyncPayloadRequest(
         tableName: tableName,
         syncAt: info.syncAt,
-        payload: localPayload,
+        payload: localPayload
+            .map((row) =>
+                Map<String, Object?>.from(row)..remove('_sync_pending'))
+            .toList(),
       ),
     );
+    if (serverResponse.identifiers.isEmpty ||
+        serverResponse.identifiers.toSet().length != primaryKeys.length ||
+        serverResponse.identifiers.length != primaryKeys.length ||
+        !serverResponse.identifiers.toSet().containsAll(primaryKeys)) {
+      throw StateError('Invalid identifiers for `$tableName`.');
+    }
+    for (final row in serverResponse.payload) {
+      if (row.containsKey('_sync_pending') ||
+          primaryKeys.any((key) => row[key] == null)) {
+        throw StateError('Invalid remote row for `$tableName`.');
+      }
+    }
     _log.printInfo([
       'TABLE_SYNC_SERVICE',
       tableName,
@@ -403,17 +443,28 @@ class TableSyncService {
         ? <Map<String, Object?>>[]
         : serverResponse.payload.map(Map<String, Object?>.from).toList();
 
-    if (remotePayload.isNotEmpty) {
-      await _saveRemotePayload(
-        conn,
-        tableName,
-        serverResponse.identifiers,
-        remotePayload,
-      );
-    }
-
-    await _applyRetentionPolicy(conn, tableName, info, unixMill);
-    await _updateSyncInfo(tableName, unixMill);
+    await conn.transaction((txn) async {
+      if (remotePayload.isNotEmpty) {
+        await _saveRemotePayload(
+            txn, tableName, serverResponse.identifiers, remotePayload,
+            tracked: tracked);
+      }
+      final batch = txn.batch();
+      for (final row in localPayload) {
+        batch.update(
+            tableName, {'_sync_pending': 0, 'sync_at': serverResponse.syncAt},
+            where: '${primaryKeys.map((key) => '$key = ?').join(' AND ')} '
+                'AND _sync_pending = ?',
+            whereArgs: [
+              ...primaryKeys.map((key) => row[key]),
+              row['_sync_pending'],
+            ]);
+      }
+      await batch.commit(noResult: true);
+      await _applyRetentionPolicy(txn, tableName, info, unixMill,
+          tracked: tracked);
+      await _updateSyncInfo(txn, tableName, unixMill);
+    });
     _log.printInfo(
         ['TABLE_SYNC_SERVICE', tableName, 'sync table finished', unixMill]);
   }
@@ -442,11 +493,12 @@ class TableSyncService {
   }
 
   Future<void> _saveRemotePayload(
-    Database conn,
+    DatabaseExecutor conn,
     String tableName,
     List<String> identifiers,
-    List<Map<String, Object?>> payload,
-  ) async {
+    List<Map<String, Object?>> payload, {
+    required bool tracked,
+  }) async {
     final countResult = await conn.rawQuery(
       'select count(*) from (select * from $tableName limit 1)',
     );
@@ -466,14 +518,14 @@ class TableSyncService {
     }
 
     for (final item in payload) {
-      await _insertUpdate(conn, tableName, identifiers, item);
+      await _insertUpdate(conn, tableName, identifiers, item, tracked: tracked);
     }
     _log.printInfo(
         ['TABLE_SYNC_SERVICE', tableName, 'upsert finished', payload.length]);
   }
 
-  Future<void> _updateSyncInfo(String tableName, int syncAt) async {
-    final conn = await _getConnection();
+  Future<void> _updateSyncInfo(
+      DatabaseExecutor conn, String tableName, int syncAt) async {
     await conn.update(
       'sync_info',
       {'sync_at': syncAt},
@@ -483,11 +535,12 @@ class TableSyncService {
   }
 
   Future<void> _applyRetentionPolicy(
-    Database conn,
+    DatabaseExecutor conn,
     String tableName,
     SyncInfo info,
-    int nowMillis,
-  ) async {
+    int nowMillis, {
+    required bool tracked,
+  }) async {
     final retentionDays = info.retentionDays;
     if (retentionDays == null || retentionDays <= 0) return;
     if (!await _hasColumn(conn, tableName, 'sync_at')) return;
@@ -495,7 +548,7 @@ class TableSyncService {
     final cutoff = nowMillis - Duration(days: retentionDays).inMilliseconds;
     final deleted = await conn.delete(
       tableName,
-      where: 'sync_at < ?',
+      where: 'sync_at < ?${tracked ? ' AND _sync_pending = 0' : ''}',
       whereArgs: [cutoff],
     );
     if (deleted > 0) {
@@ -504,7 +557,7 @@ class TableSyncService {
   }
 
   Future<bool> _hasColumn(
-    Database conn,
+    DatabaseExecutor conn,
     String tableName,
     String columnName,
   ) async {
@@ -515,7 +568,7 @@ class TableSyncService {
   }
 
   Future<void> _insertBatch(
-    Database conn,
+    DatabaseExecutor conn,
     String tableName,
     List<Map<String, Object?>> data,
   ) async {
@@ -527,11 +580,12 @@ class TableSyncService {
   }
 
   Future<void> _insertUpdate(
-    Database conn,
+    DatabaseExecutor conn,
     String tableName,
     List<String> identifiers,
-    Map<String, Object?> data,
-  ) async {
+    Map<String, Object?> data, {
+    required bool tracked,
+  }) async {
     final sanitizedData = _sanitizeMap(data);
     final where =
         identifiers.map((identifier) => '$identifier = ?').join(' and ');
@@ -549,7 +603,7 @@ class TableSyncService {
       await conn.update(
         tableName,
         sanitizedData,
-        where: where,
+        where: '$where${tracked ? ' AND _sync_pending = 0' : ''}',
         whereArgs: whereArgs,
       );
     }
