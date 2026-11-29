@@ -121,6 +121,7 @@ class TableSyncService {
       'count=${schemas.length}',
     ]);
     final conn = await _getConnection();
+    final schemaWatch = Stopwatch()..start();
     await conn.transaction((txn) async {
       final resets = {...resetTables};
       for (final schema in schemas) {
@@ -130,6 +131,10 @@ class TableSyncService {
         await _reconcileTableSchema(txn, schema);
       }
       await _saveSyncMetadata(txn, schemas, resets);
+    });
+    _log.printInfo({
+      'metric': 'sync_schema',
+      'sqlite_schema_phase_us': schemaWatch.elapsedMicroseconds,
     });
   }
 
@@ -410,6 +415,7 @@ class TableSyncService {
   }
 
   Future<void> _syncTable(String tableName, SyncInfo info) async {
+    final readWatch = Stopwatch()..start();
     final conn = await _getConnection();
     var localPayload = <Map<String, Object?>>[];
     final columns = await conn.rawQuery('PRAGMA table_info($tableName)');
@@ -445,6 +451,7 @@ class TableSyncService {
     }
     _log.printInfo(
         ['TABLE_SYNC_SERVICE', tableName, 'to send', localPayload.length]);
+    readWatch.stop();
 
     final serverResponse = await _querySyncServer(
       SyncPayloadRequest(
@@ -495,6 +502,7 @@ class TableSyncService {
         ? <Map<String, Object?>>[]
         : serverResponse.payload.map(Map<String, Object?>.from).toList();
 
+    final applyWatch = Stopwatch()..start();
     await conn.transaction((txn) async {
       if (info.fullSync) {
         await txn.delete(tableName,
@@ -522,6 +530,14 @@ class TableSyncService {
             tracked: tracked);
       }
       await _updateSyncInfo(txn, tableName, serverResponse.syncAt);
+    });
+    _log.printInfo({
+      'metric': 'sync_table',
+      'table': tableName,
+      'sqlite_read_phase_us': readWatch.elapsedMicroseconds,
+      'sqlite_apply_phase_us': applyWatch.elapsedMicroseconds,
+      'uploaded_rows': localPayload.length,
+      'downloaded_rows': remotePayload.length,
     });
     _log.printInfo([
       'TABLE_SYNC_SERVICE',
