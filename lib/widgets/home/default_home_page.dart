@@ -41,6 +41,39 @@ class DefaultHomePage extends StatefulWidget {
   State<DefaultHomePage> createState() => _DefaultHomePageState();
 }
 
+class _TimeUncertainty extends StatefulWidget {
+  const _TimeUncertainty();
+
+  @override
+  State<_TimeUncertainty> createState() => _TimeUncertaintyState();
+}
+
+class _TimeUncertaintyState extends State<_TimeUncertainty> {
+  late final Stream<int> _ticks;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticks = Stream<int>.periodic(const Duration(seconds: 1), (tick) => tick);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: _ticks,
+      builder: (context, snapshot) {
+        final uncertainty = TimeManagerSDK.status.uncertaintyMilliseconds;
+        return Text(
+          uncertainty == null ? '—' : '±${uncertainty.ceil()} ms',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Colors.white,
+              ),
+        );
+      },
+    );
+  }
+}
+
 class _DefaultHomePageState extends State<DefaultHomePage>
     with WidgetsBindingObserver {
   static bool _dialogCheckedThisOpening = false;
@@ -256,12 +289,18 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                             children: [
                               Padding(
                                 padding: const EdgeInsets.only(left: 8.0),
-                                child: Text(
-                                  "Sucursal: ${sucursal.toString()}",
-                                  style: const BlodTextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      "Sucursal: ${sucursal.toString()}",
+                                      style: const BlodTextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    const _TimeUncertainty(),
+                                  ],
                                 ),
                               ),
                               IconButton(

@@ -590,3 +590,9 @@
 ## 5.27.1
 
 - Corrige el contraste del texto, placeholder y cursor en los buscadores de tablas y registros SQLite y en `SearchAppBar`, utilizando el color del texto del AppBar para adaptarse a barras claras y oscuras.
+
+## 5.27.2
+
+- Reemplaza el diálogo de preferencias por una página con búsqueda por nombre y valor, siguiendo el patrón del buscador de tablas SQLite.
+- Oculta las claves `table_sync_*_last_run` en el listado de preferencias.
+- Muestra debajo de la sucursal la incertidumbre horaria estimada en milisegundos, actualizada cada segundo, o `—` cuando no está disponible.
