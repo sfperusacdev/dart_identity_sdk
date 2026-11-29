@@ -325,7 +325,7 @@ class _LoginFromState extends State<LoginFrom> {
         final licence = licences[index];
         final service = LoginService();
         final domain = _empresa.trim();
-        await service.login(
+        final loggedIn = await service.login(
           licence: licence.licenceCode ?? "",
           deviceid: await DeviceLicenceManager.deviceID(),
           deviceName: await DeviceLicenceManager.deviceName(),
@@ -333,7 +333,18 @@ class _LoginFromState extends State<LoginFrom> {
           username: _username.trim(),
           password: _password.trim(),
           profileID: _perfil,
+          onTimeWarning: (_) async {
+            if (!context.mounted) return false;
+            return showConfirmationKDialog(
+              context,
+              title: 'Referencia horaria',
+              message: 'La hora de referencia tiene precisión reducida. '
+                  'Intentaremos mejorarla cuando la conexión lo permita. '
+                  'Deseas continuar?',
+            );
+          },
         );
+        if (!loggedIn) return false;
 
         // Attempts to connect to the local database using the provided domain
         try {
@@ -345,7 +356,9 @@ class _LoginFromState extends State<LoginFrom> {
 
         return true;
       },
-      onSuccess: (_) => context.go("/home"),
+      onSuccess: (loggedIn) {
+        if (loggedIn == true && context.mounted) context.go("/home");
+      },
     );
   }
 }

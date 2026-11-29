@@ -8,6 +8,7 @@ environment:
   flutter: ">=3.22.0"
 
 dependencies:
+  system_clock: ^3.0.0
   archive: ^4.0.7
   args: ^2.7.0
   audioplayers: ^6.4.0
@@ -44,6 +45,11 @@ dev_dependencies:
 # following page: https://dart.dev/tools/pub/pubspec
 # The following section is specific to Flutter packages.
 flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.sfperusac.dart_identity_sdk
+        pluginClass: IdentityTimePlugin
   # To add assets to your package, add an assets section, like this:
   assets:
     - assets/

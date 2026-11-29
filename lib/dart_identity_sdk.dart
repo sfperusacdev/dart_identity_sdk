@@ -14,6 +14,13 @@ export 'src/managers/session_manager.dart';
 export 'src/managers/application_preferences.dart';
 export 'src/managers/licence_manager.dart';
 export 'src/managers/device_info_manager.dart';
+export 'src/managers/time/time_manager.dart'
+    show
+        TimeManagerSDK,
+        TimeManagerConfig,
+        TimeReferenceStatus,
+        TimeReferenceQuality,
+        TimeReferenceResult;
 
 export 'src/services/empresa.dart';
 export 'src/services/app_update.dart';
@@ -47,6 +54,7 @@ Future<bool> initializeIdentityDependencies({
   List<String> minimumRequiredPermissions = const [],
   LiteDatabaseConfig? database,
   ApkInstaller? apkInstaller,
+  TimeManagerConfig timeConfig = const TimeManagerConfig(),
 }) async {
   if (envFileName.isNotEmpty) {
     try {
@@ -91,6 +99,7 @@ Future<bool> initializeIdentityDependencies({
     LOG.printError(e.toString());
   }
 
+  await TimeManagerSDK.initialize(config: timeConfig);
   SessionManagerSDK.resumeSession();
 
   // Connects to the local database using the current session's company domain, if available

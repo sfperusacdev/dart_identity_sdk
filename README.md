@@ -1,5 +1,19 @@
 ## JUST PLAY SDK
 
+## Referencia temporal
+
+`TimeManagerSDK` está activo por defecto mediante
+`initializeIdentityDependencies(timeConfig: ...)`. Consulta `/time` antes del
+login y recupera la referencia para trabajo offline en Android.
+
+Guía, configuración, comportamiento degradado y límites de validación:
+[TIME_MANAGER.md](TIME_MANAGER.md).
+
+Para conservar el comportamiento anterior o usar otra plataforma:
+`timeConfig: const TimeManagerConfig(enabled: false)`.
+
+## Configuración Android
+
 Para usar el SDK en Android, agrega estas declaraciones dentro del `<manifest>`
 de la aplicación host:
 
