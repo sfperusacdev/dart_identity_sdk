@@ -15,7 +15,6 @@ class TableSyncService {
   final Future<Database> Function() _getConnection;
   final SyncPost _post;
   final Future<bool> Function() _hasInternet;
-  final DateTime Function() _now;
   final TableSyncLogger _log;
 
   const TableSyncService({
@@ -29,7 +28,6 @@ class TableSyncService {
         _getConnection = getConnection,
         _post = post,
         _hasInternet = hasInternet,
-        _now = now,
         _log = logger;
 
   Future<void> syncGroup(TableSyncGroup group,
@@ -378,7 +376,6 @@ class TableSyncService {
   }
 
   Future<void> _syncTable(String tableName, SyncInfo info) async {
-    final unixMill = _now().millisecondsSinceEpoch;
     final conn = await _getConnection();
     var localPayload = <Map<String, Object?>>[];
     final columns = await conn.rawQuery('PRAGMA table_info($tableName)');
@@ -461,12 +458,16 @@ class TableSyncService {
             ]);
       }
       await batch.commit(noResult: true);
-      await _applyRetentionPolicy(txn, tableName, info, unixMill,
+      await _applyRetentionPolicy(txn, tableName, info, serverResponse.syncAt,
           tracked: tracked);
-      await _updateSyncInfo(txn, tableName, unixMill);
+      await _updateSyncInfo(txn, tableName, serverResponse.syncAt);
     });
-    _log.printInfo(
-        ['TABLE_SYNC_SERVICE', tableName, 'sync table finished', unixMill]);
+    _log.printInfo([
+      'TABLE_SYNC_SERVICE',
+      tableName,
+      'sync table finished',
+      serverResponse.syncAt
+    ]);
   }
 
   Future<SyncPayloadResponse> _querySyncServer(

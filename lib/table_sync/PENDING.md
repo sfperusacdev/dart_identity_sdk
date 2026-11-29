@@ -53,9 +53,17 @@ El backend debe incluir `data.sync_at`, igual al timestamp asignado a las filas
 guardadas. Un backend antiguo sin ese campo produce un error y no confirma
 pendientes. Actualizar el backend antes de distribuir el cliente nuevo.
 
-## Estado de la etapa 1
+## Checkpoint y retención (etapa 2)
 
-El checkpoint de descarga y la hora de retención todavía usan el reloj cliente.
-Su cambio al timestamp del servidor y el margen incremental pertenecen a las
-siguientes etapas. Este cambio no implementa deduplicación entre dispositivos:
-se mantiene la política de último envío recibido gana.
+El checkpoint de descarga se guarda como `data.sync_at`, en la misma transacción
+que aplica descargas y confirmaciones. La retención usa ese timestamp menos los
+días configurados; ya no depende del reloj del dispositivo.
+
+El servidor consulta desde `checkpoint - 30 segundos`, inclusive. Esto permite
+repetir filas recientes y recuperar commits tardíos dentro de esa ventana; no
+garantiza recuperar transacciones arbitrariamente tardías. Fuera de la ventana,
+una fila sin cambios deja de descargarse.
+
+No hay deduplicación entre dispositivos: se mantiene la política de último envío
+recibido gana. El reemplazo de snapshot FullSync y los reinicios por recuperación
+pertenecen a la etapa 3.
