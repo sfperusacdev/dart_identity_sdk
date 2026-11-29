@@ -596,3 +596,7 @@
 - Reemplaza el diálogo de preferencias por una página con búsqueda por nombre y valor, siguiendo el patrón del buscador de tablas SQLite.
 - Oculta las claves `table_sync_*_last_run` en el listado de preferencias.
 - Muestra debajo de la sucursal la incertidumbre horaria estimada en milisegundos, actualizada cada segundo, o `—` cuando no está disponible.
+
+## 5.27.3
+
+- Muestra la incertidumbre horaria con su valor original, sin redondear ni limitar decimales.
