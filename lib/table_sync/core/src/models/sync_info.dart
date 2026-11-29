@@ -4,6 +4,7 @@ class SyncInfo {
   final int? retentionDays;
   final bool readOnly;
   final bool writeOnly;
+  final bool fullSync;
 
   const SyncInfo({
     required this.tableName,
@@ -11,6 +12,7 @@ class SyncInfo {
     this.retentionDays,
     this.readOnly = false,
     this.writeOnly = false,
+    this.fullSync = false,
   });
 
   factory SyncInfo.fromMap(Map<String, Object?> json) {
@@ -20,6 +22,7 @@ class SyncInfo {
       retentionDays: (json['retention_days'] as num?)?.toInt(),
       readOnly: _readBool(json['read_only']),
       writeOnly: _readBool(json['write_only']),
+      fullSync: _readBool(json['full_sync']),
     );
   }
 
@@ -30,6 +33,7 @@ class SyncInfo {
       'retention_days': retentionDays,
       'read_only': readOnly ? 1 : 0,
       'write_only': writeOnly ? 1 : 0,
+      'full_sync': fullSync ? 1 : 0,
     };
   }
 

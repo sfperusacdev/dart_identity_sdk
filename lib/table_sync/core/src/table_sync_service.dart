@@ -73,10 +73,27 @@ class TableSyncService {
       );
     ''');
     await _ensureSyncInfoColumn(conn, 'write_only', 'INTEGER DEFAULT 0');
+    await _ensureSyncInfoColumn(conn, 'full_sync', 'INTEGER DEFAULT 0');
     _log.printInfo(['TABLE_SYNC_SERVICE', 'sync_info ensured']);
   }
 
-  Future<void> syncTableSchemas(List<String> tables) async {
+  Future<void> resyncTable(String tableName,
+      {bool checkConnectivity = true}) async {
+    _validateSqlIdentifier(tableName, 'table');
+    if (checkConnectivity && !await _hasInternet()) {
+      throw StateError('No hay conexión a internet.');
+    }
+    await ensureSyncInfoTable();
+    await _syncTableSchemas([tableName], resetTables: {tableName});
+    final info = (await _readSyncInfo())[tableName]!;
+    await _syncTable(tableName, info);
+  }
+
+  Future<void> syncTableSchemas(List<String> tables) =>
+      _syncTableSchemas(tables);
+
+  Future<void> _syncTableSchemas(List<String> tables,
+      {Set<String> resetTables = const {}}) async {
     for (final tableName in tables) {
       _validateSqlIdentifier(tableName, 'table');
     }
@@ -103,10 +120,14 @@ class TableSyncService {
     ]);
     final conn = await _getConnection();
     await conn.transaction((txn) async {
+      final resets = {...resetTables};
       for (final schema in schemas) {
+        if (!await _existsTable(txn, schema.tableName)) {
+          resets.add(schema.tableName);
+        }
         await _reconcileTableSchema(txn, schema);
       }
-      await _saveSyncMetadata(txn, schemas);
+      await _saveSyncMetadata(txn, schemas, resets);
     });
   }
 
@@ -151,6 +172,7 @@ class TableSyncService {
 
     await _reconcileIndexes(txn, schema);
     if (!schema.readOnly &&
+        !schema.fullSync &&
         schema.columns.any((column) => column.name == 'deleted_at') &&
         !await _hasColumn(txn, schema.tableName, '_sync_pending')) {
       await txn.execute('ALTER TABLE ${schema.tableName} '
@@ -161,6 +183,7 @@ class TableSyncService {
   Future<void> _saveSyncMetadata(
     Transaction txn,
     List<TableSchema> schemas,
+    Set<String> resetTables,
   ) async {
     for (final schema in schemas) {
       final existingInfo = await txn.query(
@@ -178,6 +201,7 @@ class TableSyncService {
             retentionDays: schema.retentionDays,
             readOnly: schema.readOnly,
             writeOnly: schema.writeOnly,
+            fullSync: schema.fullSync,
           ).toMap(),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -188,6 +212,11 @@ class TableSyncService {
             'retention_days': schema.retentionDays,
             'read_only': schema.readOnly ? 1 : 0,
             'write_only': schema.writeOnly ? 1 : 0,
+            'full_sync': schema.fullSync ? 1 : 0,
+            if (resetTables.contains(schema.tableName) ||
+                (SyncInfo.fromMap(existingInfo.single).writeOnly &&
+                    !schema.writeOnly))
+              'sync_at': schema.startSync,
           },
           where: 'table_name = ?',
           whereArgs: [schema.tableName],
@@ -207,6 +236,9 @@ class TableSyncService {
   }
 
   void _validateSchema(TableSchema schema) {
+    if (schema.fullSync && schema.writeOnly) {
+      throw StateError('FullSync cannot be write-only.');
+    }
     if (schema.columns.isEmpty) {
       throw StateError('No columns received for table `${schema.tableName}`.');
     }
@@ -381,6 +413,7 @@ class TableSyncService {
     final columns = await conn.rawQuery('PRAGMA table_info($tableName)');
     final tracked = columns.any((column) => column['name'] == '_sync_pending');
     final editable = !info.readOnly &&
+        !info.fullSync &&
         tracked &&
         columns.any((column) => column['name'] == 'deleted_at');
     final primaryKeys = columns
@@ -441,6 +474,10 @@ class TableSyncService {
         : serverResponse.payload.map(Map<String, Object?>.from).toList();
 
     await conn.transaction((txn) async {
+      if (info.fullSync) {
+        await txn.delete(tableName,
+            where: tracked ? '_sync_pending = 0' : null);
+      }
       if (remotePayload.isNotEmpty) {
         await _saveRemotePayload(
             txn, tableName, serverResponse.identifiers, remotePayload,
@@ -458,8 +495,10 @@ class TableSyncService {
             ]);
       }
       await batch.commit(noResult: true);
-      await _applyRetentionPolicy(txn, tableName, info, serverResponse.syncAt,
-          tracked: tracked);
+      if (!info.fullSync) {
+        await _applyRetentionPolicy(txn, tableName, info, serverResponse.syncAt,
+            tracked: tracked);
+      }
       await _updateSyncInfo(txn, tableName, serverResponse.syncAt);
     });
     _log.printInfo([

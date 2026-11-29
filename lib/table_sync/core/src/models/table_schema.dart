@@ -7,6 +7,7 @@ class TableSchema {
   final int? retentionDays;
   final bool readOnly;
   final bool writeOnly;
+  final bool fullSync;
 
   const TableSchema({
     required this.tableName,
@@ -17,6 +18,7 @@ class TableSchema {
     this.retentionDays,
     this.readOnly = false,
     this.writeOnly = false,
+    this.fullSync = false,
   });
 
   factory TableSchema.fromMap(Map<String, Object?> json) {
@@ -34,6 +36,7 @@ class TableSchema {
       retentionDays: (json['retention_days'] as num?)?.toInt(),
       readOnly: _readBool(json['read_only']),
       writeOnly: _readBool(json['write_only']),
+      fullSync: _readBool(json['full_sync']),
     );
   }
 

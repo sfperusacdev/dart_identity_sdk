@@ -1,7 +1,8 @@
 # Escrituras locales con pendientes
 
 Las tablas editables con `deleted_at` reciben la columna local
-`_sync_pending INTEGER NOT NULL DEFAULT 0`. Se respeta `read_only`.
+`_sync_pending INTEGER NOT NULL DEFAULT 0`. Se respeta `read_only`;
+las tablas FullSync son de solo descarga.
 La metadata no debe publicar esa columna; nunca se envía al servidor.
 
 Cada INSERT o UPDATE de la aplicación debe asignar ambos campos en la misma
@@ -65,5 +66,30 @@ garantiza recuperar transacciones arbitrariamente tardías. Fuera de la ventana,
 una fila sin cambios deja de descargarse.
 
 No hay deduplicación entre dispositivos: se mantiene la política de último envío
-recibido gana. El reemplazo de snapshot FullSync y los reinicios por recuperación
-pertenecen a la etapa 3.
+recibido gana.
+
+## FullSync y recuperación (etapa 3)
+
+La metadata `full_sync` distingue snapshots de incrementales. FullSync reemplaza
+las filas confirmadas con el snapshot autorizado, incluso si viene vacío, y no
+aplica retención local adicional. El reemplazo y el checkpoint son atómicos.
+Las filas pendientes existentes se conservan aunque el snapshot contenga la misma
+clave o no la incluya; tampoco se suben ni se confirman en modo FullSync.
+
+El backend rechaza escrituras FullSync. `FullSync` junto con `WriteOnly` es una
+configuración inválida. Las tablas incrementales sin `deleted_at` son read-only.
+
+Una tabla local ausente o una transición de write-only a descargable reinicia
+su checkpoint al `start_sync` de la metadata. Una tabla vacía por sí sola no
+provoca ese reinicio, y un rebuild que conserva datos tampoco.
+
+Para solicitar recuperación explícita de una tabla:
+
+```dart
+await service.resyncTable('mi_tabla');
+```
+
+Este método obtiene metadata actual, reinicia a `start_sync` y sincroniza
+normalmente. No borra datos ni pendientes antes de contactar al servidor. Si
+falla la petición, conserva las filas y el checkpoint reiniciado para reintentar.
+El alcance histórico sigue limitado por `start_sync`, no necesariamente por cero.
