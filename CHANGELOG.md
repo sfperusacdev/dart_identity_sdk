@@ -600,3 +600,9 @@
 ## 5.27.3
 
 - Muestra la incertidumbre horaria con su valor original, sin redondear ni limitar decimales.
+
+## 5.27.4
+
+- Muestra debajo de la sucursal el desfase entre la hora de referencia y la del dispositivo, con unidades adaptadas a su magnitud.
+- Permite consultar los detalles de la referencia horaria al tocar el indicador: horas, desfase, incertidumbre, calidad, antigüedad, latencia y estado de corrección.
+- Valida compatibilidad con dependencias actualizadas dentro de los rangos existentes, sin modificar sus restricciones en `pubspec.yaml`.
