@@ -8,6 +8,7 @@ import 'package:dart_identity_sdk/kdialogs/src/show_basic_options.dart';
 import 'package:dart_identity_sdk/kdialogs/src/show_confirmation.dart';
 import 'package:dart_identity_sdk/styles/text.dart';
 import 'package:dart_identity_sdk/utils/internet.dart';
+import 'package:dart_identity_sdk/widgets/home/time_reference_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 part 'clip.dart';
@@ -39,39 +40,6 @@ class DefaultHomePage extends StatefulWidget {
 
   @override
   State<DefaultHomePage> createState() => _DefaultHomePageState();
-}
-
-class _TimeUncertainty extends StatefulWidget {
-  const _TimeUncertainty();
-
-  @override
-  State<_TimeUncertainty> createState() => _TimeUncertaintyState();
-}
-
-class _TimeUncertaintyState extends State<_TimeUncertainty> {
-  late final Stream<int> _ticks;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticks = Stream<int>.periodic(const Duration(seconds: 1), (tick) => tick);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<int>(
-      stream: _ticks,
-      builder: (context, snapshot) {
-        final uncertainty = TimeManagerSDK.status.uncertaintyMilliseconds;
-        return Text(
-          uncertainty == null ? '—' : '±${uncertainty.toStringAsFixed(4)} ms',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.white,
-              ),
-        );
-      },
-    );
-  }
 }
 
 class _DefaultHomePageState extends State<DefaultHomePage>
@@ -299,7 +267,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                                         fontSize: 14,
                                       ),
                                     ),
-                                    const _TimeUncertainty(),
+                                    const TimeReferenceIndicator(),
                                   ],
                                 ),
                               ),
