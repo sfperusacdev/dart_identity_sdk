@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:sqflite_common/utils/utils.dart' as sqlite;
 
@@ -411,6 +413,11 @@ class TableSyncService {
     final conn = await _getConnection();
     var localPayload = <Map<String, Object?>>[];
     final columns = await conn.rawQuery('PRAGMA table_info($tableName)');
+    final booleanColumns = columns
+        .where(
+            (column) => (column['type'] as String).toLowerCase() == 'boolean')
+        .map((column) => column['name'] as String)
+        .toSet();
     final tracked = columns.any((column) => column['name'] == '_sync_pending');
     final editable = !info.readOnly &&
         !info.fullSync &&
@@ -443,10 +450,8 @@ class TableSyncService {
       SyncPayloadRequest(
         tableName: tableName,
         syncAt: info.syncAt,
-        payload: localPayload
-            .map((row) =>
-                Map<String, Object?>.from(row)..remove('_sync_pending'))
-            .toList(),
+        payload:
+            localPayload.map((row) => _uploadRow(row, booleanColumns)).toList(),
       ),
     );
     if (serverResponse.identifiers.isEmpty ||
@@ -455,10 +460,27 @@ class TableSyncService {
         !serverResponse.identifiers.toSet().containsAll(primaryKeys)) {
       throw StateError('Invalid identifiers for `$tableName`.');
     }
+    final receivedKeys = <String>{};
     for (final row in serverResponse.payload) {
       if (row.containsKey('_sync_pending') ||
           primaryKeys.any((key) => row[key] == null)) {
         throw StateError('Invalid remote row for `$tableName`.');
+      }
+      final key = jsonEncode([
+        for (final name in primaryKeys)
+          switch (row[name]) {
+            bool value => value ? 1 : 0,
+            double value
+                when value.isFinite && value == value.truncateToDouble() =>
+              value.toInt(),
+            double value when value.isFinite => value,
+            String value when value.isNotEmpty => value,
+            int value => value,
+            _ => throw StateError('Invalid primary key for `$tableName`.'),
+          },
+      ]);
+      if (!receivedKeys.add(key)) {
+        throw StateError('Duplicate remote key for `$tableName`.');
       }
     }
     _log.printInfo([
@@ -657,6 +679,20 @@ class TableSyncService {
 
       return MapEntry(key, value);
     });
+  }
+
+  Map<String, Object?> _uploadRow(
+      Map<String, Object?> row, Set<String> booleanColumns) {
+    final result = Map<String, Object?>.from(row)..remove('_sync_pending');
+    for (final column in booleanColumns) {
+      final value = result[column];
+      if (value == null || value is bool) continue;
+      if (value != 0 && value != 1) {
+        throw StateError('Invalid SQLite boolean in `$column`.');
+      }
+      result[column] = value == 1;
+    }
+    return result;
   }
 
   void _validateSqlIdentifier(String value, String label) {

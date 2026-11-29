@@ -93,3 +93,15 @@ Este método obtiene metadata actual, reinicia a `start_sync` y sincroniza
 normalmente. No borra datos ni pendientes antes de contactar al servidor. Si
 falla la petición, conserva las filas y el checkpoint reiniciado para reintentar.
 El alcance histórico sigue limitado por `start_sync`, no necesariamente por cero.
+
+## Fidelidad (etapa 4)
+
+El envío convierte 0/1 de SQLite a booleanos exclusivamente en columnas declaradas
+`boolean`; conserva null y no modifica columnas numéricas. Las claves compuestas
+se distinguen por sus componentes, y una respuesta con claves repetidas se rechaza
+antes de confirmar pendientes.
+
+El backend conserva enteros JSON dentro del rango de su columna sin pasar por
+float64. En cada fila, omitir un campo conserva su valor existente y enviarlo
+como null escribe NULL si la columna lo permite. Una fila nueva sigue sujeta
+a las restricciones de inserción de PostgreSQL.
