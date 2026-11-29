@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dart_identity_sdk/widgets/text/qr_camera.dart';
+import 'package:dart_identity_sdk/widgets/scaffold/appbar_search_field.dart';
 import 'package:flutter/material.dart';
 
 class AppBarBuilder extends StatelessWidget implements PreferredSizeWidget {
@@ -59,17 +60,9 @@ class _SearchAppBarState extends State<SearchAppBar> {
   Widget build(BuildContext context) {
     return AppBar(
       title: _isSearching
-          ? TextField(
+          ? AppBarSearchField(
               controller: _searchController,
-              autofocus: true,
               onChanged: _onSearchChanged,
-              cursorColor: Colors.white,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                hintText: 'Buscar...',
-                hintStyle: TextStyle(color: Colors.white),
-                border: InputBorder.none,
-              ),
             )
           : Text(widget.title),
       actions: [

@@ -4,6 +4,7 @@ import 'package:dart_identity_sdk/kdialogs/kdialogs.dart';
 import 'package:dart_identity_sdk/sqlite/connection.dart';
 import 'package:dart_identity_sdk/widgets/query/query_controller.dart';
 import 'package:dart_identity_sdk/widgets/query/query_view.dart';
+import 'package:dart_identity_sdk/widgets/scaffold/appbar_search_field.dart';
 import 'package:flutter/material.dart';
 
 class SqliteTablesPage extends StatelessWidget {
@@ -125,13 +126,9 @@ class _SqliteTablesViewState extends State<_SqliteTablesView> {
     return Scaffold(
       appBar: AppBar(
         title: _isSearching
-            ? TextField(
+            ? AppBarSearchField(
                 key: const ValueKey('sqlite-tables-search-field'),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Buscar tablas',
-                  border: InputBorder.none,
-                ),
+                hintText: 'Buscar tablas',
                 onChanged: (value) => setState(() => _searchQuery = value),
               )
             : const Text('Tablas SQLite'),
@@ -388,13 +385,9 @@ class _SqliteTableDetailPageState extends State<_SqliteTableDetailPage> {
     return Scaffold(
       appBar: AppBar(
         title: _isSearching
-            ? TextField(
+            ? AppBarSearchField(
                 key: const ValueKey('sqlite-records-search-field'),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Buscar registros',
-                  border: InputBorder.none,
-                ),
+                hintText: 'Buscar registros',
                 onChanged: _onSearchChanged,
               )
             : Text(widget.tableName),

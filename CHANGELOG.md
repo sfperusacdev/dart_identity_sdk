@@ -574,3 +574,19 @@
 - Renueva el token automáticamente antes de vencer, incluso después de restaurar una sesión, sin cerrar sesiones vigentes por falta de conexión.
 - Muestra el diálogo de sincronización una vez al día solo al abrir la app con conectividad, sin interrumpir al usuario al reconectar.
 - Espacia los intentos automáticos de sincronización tras fallos de conexión, sin limitar la sincronización manual.
+
+## 5.27.0
+
+- Agrega `TimeManagerSDK` como referencia horaria configurable, activa por defecto en Android, con sincronización contra `/time` antes del login. Sin una referencia utilizable, el login no envía credenciales. Ver `TIME_MANAGER.md`.
+- Integra el motor de Table Sync en el SDK y agrega `SyncPending.newValue()` para identificar cambios locales pendientes.
+- Envía únicamente filas marcadas con `_sync_pending` y confirma la versión enviada sin sobrescribir ediciones locales posteriores.
+- Aplica descargas, confirmaciones, retención y checkpoint en una misma transacción SQLite; utiliza el timestamp del servidor para el checkpoint y la retención.
+- Incorpora snapshots FullSync de solo descarga, incluidos snapshots vacíos, preservando filas pendientes.
+- Agrega `resyncTable` y recuperación de checkpoints al recrear tablas o habilitar sus descargas.
+- Convierte 0/1 a booleanos exclusivamente en columnas declaradas booleanas, conserva null y rechaza respuestas con claves duplicadas.
+- Agrega métricas de duración de las fases SQLite mediante el logger de sincronización.
+- **Actualización requerida:** Table Sync utiliza el contrato de `identitysdk v0.85.0` (`data.sync_at` y metadata `full_sync`). Los escritores locales deben actualizar datos, `sync_at` y `_sync_pending` atómicamente; las filas existentes comienzan sin pendientes y actualizar solo `sync_at` ya no provoca su envío. Ver `lib/table_sync/PENDING.md`.
+
+## 5.27.1
+
+- Corrige el contraste del texto, placeholder y cursor en los buscadores de tablas y registros SQLite y en `SearchAppBar`, utilizando el color del texto del AppBar para adaptarse a barras claras y oscuras.
