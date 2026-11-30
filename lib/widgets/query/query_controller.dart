@@ -33,6 +33,7 @@ class QueryController<T, Q> extends Cubit<QueryState<T>> {
   Q? get query => _query;
 
   Future<void> fetch({Q? query, bool silent = false}) async {
+    if (isClosed) return;
     final currentRequest = ++_requestId;
     _query = query;
 
@@ -50,11 +51,12 @@ class QueryController<T, Q> extends Cubit<QueryState<T>> {
     try {
       final result = await _fetchCallback(_query);
 
-      if (currentRequest != _requestId) return;
+      if (isClosed || currentRequest != _requestId) return;
 
       if (!_hasLoadedOnce) {
         if (_onLoad != null) {
           final shouldContinue = _onLoad!.call(result);
+          if (isClosed || currentRequest != _requestId) return;
           if (!shouldContinue) {
             _hasLoadedOnce = true;
             emit(
@@ -80,7 +82,7 @@ class QueryController<T, Q> extends Cubit<QueryState<T>> {
 
       _onUpdate?.call(result);
     } catch (e, stackTrace) {
-      if (currentRequest != _requestId) return;
+      if (isClosed || currentRequest != _requestId) return;
 
       final errorMessage = parseErrorMessage(e);
 
@@ -98,6 +100,12 @@ class QueryController<T, Q> extends Cubit<QueryState<T>> {
         print('StackTrace: $stackTrace');
       }
     }
+  }
+
+  @override
+  Future<void> close() {
+    ++_requestId;
+    return super.close();
   }
 
   void updateQuery(Q query) {

@@ -9,16 +9,16 @@ abstract class IdentityRoutes {
   List<RouteBase> routes();
 }
 
-GoRouter? _router;
-List<RouteBase>? _last;
+final _routers = Expando<GoRouter>();
 
 class ApplicationRouterManager {
   final IdentityRoutes _routes;
   const ApplicationRouterManager(this._routes);
 
   GoRouter router() {
-    final routes = _routes.routes();
-    if (routes == _last && _router != null) return _router!;
+    final cached = _routers[_routes];
+    if (cached != null) return cached;
+    final routes = List<RouteBase>.of(_routes.routes());
     _asserts(routes);
     routes.add(
       GoRoute(
@@ -50,11 +50,12 @@ class ApplicationRouterManager {
         builder: (context, state) => const SqliteTablesPage(),
       ),
     );
-    _router = GoRouter(
+    final router = GoRouter(
       initialLocation: _getInitialRoute(),
       routes: routes,
     );
-    return _router!;
+    _routers[_routes] = router;
+    return router;
   }
 
   String _getInitialRoute() {

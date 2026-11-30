@@ -12,6 +12,7 @@ import 'package:open_file/open_file.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
+import 'apk_download_cache.dart';
 
 typedef ApkInstaller = Future<void> Function(String apkPath);
 typedef AppUpdateDownloadProgress = void Function(
@@ -162,13 +163,15 @@ class AppUpdateService {
       return file.path;
     }
 
-    if (await file.exists()) await file.delete();
-
-    await _download(
-      uri: uri,
-      file: file,
-      expectedBytes: release.apk.size,
-      onProgress: onProgress,
+    await ApkDownloadCache.download(
+      file,
+      release.apk.size,
+      (partial) => _download(
+        uri: uri,
+        file: partial,
+        expectedBytes: release.apk.size,
+        onProgress: onProgress,
+      ),
     );
     return file.path;
   }
@@ -251,7 +254,9 @@ class AppUpdateService {
       }
 
       var downloaded = 0;
-      final total = expectedBytes ?? response.contentLength;
+      final total = expectedBytes != null && expectedBytes > 0
+          ? expectedBytes
+          : response.contentLength;
       onProgress?.call(downloaded, total);
 
       final sink = file.openWrite(mode: FileMode.write);
@@ -266,7 +271,7 @@ class AppUpdateService {
         await sink.close();
       }
 
-      if (total != null && downloaded < total) {
+      if (total != null && downloaded != total) {
         throw 'Descarga incompleta. Vuelve a intentar para descargar el APK nuevamente.';
       }
     } on TimeoutException {
@@ -278,13 +283,8 @@ class AppUpdateService {
     }
   }
 
-  static Future<bool> _isDownloadedApk(File file, AppRelease release) async {
-    if (!await file.exists()) return false;
-    final size = await file.length();
-    final expectedSize = release.apk.size;
-    if (expectedSize == null || expectedSize <= 0) return size > 0;
-    return size == expectedSize;
-  }
+  static Future<bool> _isDownloadedApk(File file, AppRelease release) =>
+      ApkDownloadCache.isComplete(file, release.apk.size);
 
   static String _apiDownloadError(String body) {
     try {

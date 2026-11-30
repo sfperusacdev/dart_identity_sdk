@@ -606,3 +606,10 @@
 - Muestra debajo de la sucursal el desfase entre la hora de referencia y la del dispositivo, con unidades adaptadas a su magnitud.
 - Permite consultar los detalles de la referencia horaria al tocar el indicador: horas, desfase, incertidumbre, calidad, antigüedad, latencia y estado de corrección.
 - Valida compatibilidad con dependencias actualizadas dentro de los rangos existentes, sin modificar sus restricciones en `pubspec.yaml`.
+
+## 5.27.5
+
+- Reutiliza el router por configuración y copia las rutas de la aplicación para evitar modificaciones y registros duplicados.
+- Descarta resultados y errores de consultas pendientes después de cerrar `QueryController`, evitando emisiones y callbacks tardíos.
+- Descarga los APK en archivos temporales, valida su tamaño y publica el archivo final solo al completar la descarga; registra las descargas completas para no reutilizar archivos parciales de tamaño desconocido.
+- Añade 13 pruebas de regresión para el router, el cierre de consultas y la caché de descargas APK.
