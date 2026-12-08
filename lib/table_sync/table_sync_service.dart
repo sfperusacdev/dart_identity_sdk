@@ -9,7 +9,7 @@ export 'package:dart_identity_sdk/table_sync/core/table_sync_core.dart'
     show defaultTableSyncServiceID;
 
 class TableSyncService extends core.TableSyncService {
-  const TableSyncService({super.serviceID})
+  const TableSyncService({super.serviceID, super.pathPrefix})
       : super(
           getConnection: _getConnection,
           post: _post,

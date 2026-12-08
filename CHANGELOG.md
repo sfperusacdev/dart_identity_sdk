@@ -613,3 +613,10 @@
 - Descarta resultados y errores de consultas pendientes después de cerrar `QueryController`, evitando emisiones y callbacks tardíos.
 - Descarga los APK en archivos temporales, valida su tamaño y publica el archivo final solo al completar la descarga; registra las descargas completas para no reutilizar archivos parciales de tamaño desconocido.
 - Añade 13 pruebas de regresión para el router, el cierre de consultas y la caché de descargas APK.
+
+## 5.28.0
+
+- Agrega `pathPrefix` opcional a `TableSyncService`, tanto en Flutter como en el núcleo Dart, para seleccionar endpoints de sincronización personalizados.
+- Conserva las rutas actuales cuando se omite el prefijo y normaliza sus barras iniciales y finales.
+- Permite usar instancias contra módulos independientes de `identitysdk v0.93.0`, conservando el protocolo y el algoritmo de sincronización.
+- Valida en `sync_lab` la coexistencia del módulo predeterminado y dos personalizados: 139 de 144 casos aprobados, con los cinco fallos previamente aceptados y sin regresiones.

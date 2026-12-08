@@ -14,6 +14,7 @@ const defaultTableSyncServiceID = 'com.sfperusac.tareoapp';
 
 class TableSyncService {
   final String serviceID;
+  final String pathPrefix;
   final Future<Database> Function() _getConnection;
   final SyncPost _post;
   final Future<bool> Function() _hasInternet;
@@ -21,6 +22,7 @@ class TableSyncService {
 
   const TableSyncService({
     String? serviceID,
+    this.pathPrefix = '',
     required Future<Database> Function() getConnection,
     required SyncPost post,
     required Future<bool> Function() hasInternet,
@@ -31,6 +33,11 @@ class TableSyncService {
         _post = post,
         _hasInternet = hasInternet,
         _log = logger;
+
+  String _path(String endpoint) {
+    final prefix = pathPrefix.replaceAll(RegExp(r'^/+|/+$'), '');
+    return prefix.isEmpty ? endpoint : '/$prefix$endpoint';
+  }
 
   Future<void> syncGroup(TableSyncGroup group,
       {bool checkConnectivity = true}) async {
@@ -140,7 +147,7 @@ class TableSyncService {
 
   Future<List<TableSchema>> _getTablesInfo(List<String> tables) async {
     final result = await _post(
-      path: '/v2/sync_data/tabla_info',
+      path: _path('/v2/sync_data/tabla_info'),
       payload: tables,
       serviceID: serviceID,
     );
@@ -557,7 +564,7 @@ class TableSyncService {
         'payload=${request.payload.length}',
       ]);
       final response = await _post(
-        path: '/v1/sync_data/sync',
+        path: _path('/v1/sync_data/sync'),
         payload: request.toMap(),
         serviceID: serviceID,
       );
