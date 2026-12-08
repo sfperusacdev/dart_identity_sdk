@@ -620,3 +620,11 @@
 - Conserva las rutas actuales cuando se omite el prefijo y normaliza sus barras iniciales y finales.
 - Permite usar instancias contra módulos independientes de `identitysdk v0.93.0`, conservando el protocolo y el algoritmo de sincronización.
 - Valida en `sync_lab` la coexistencia del módulo predeterminado y dos personalizados: 139 de 144 casos aprobados, con los cinco fallos previamente aceptados y sin regresiones.
+
+## 5.29.0
+
+- Agrega `optimizeImage` para Android/iOS: redimensiona conservando proporciones, convierte a JPEG y permite configurar dimensión máxima y calidad.
+- Agrega `optimizeVideo` para Android/iOS con salida MP4, preset 720p, audio y notificaciones de progreso.
+- Expone `cancelVideoOptimization` y `VideoOptimizationCancelledException` para cancelar y gestionar la optimización de video.
+- Conserva los archivos originales y devuelve archivos temporales independientes.
+- Añade seis pruebas para dimensiones, errores, preservación del original, concurrencia y cancelación.

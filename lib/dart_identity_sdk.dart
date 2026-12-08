@@ -31,6 +31,8 @@ export 'src/logs/log.dart';
 export 'src/router.dart';
 export 'src/device_info.dart';
 export 'table_sync/table_sync.dart';
+export 'utils/image_optimization.dart';
+export 'utils/video_optimization.dart';
 
 import 'package:dart_identity_sdk/dart_identity_sdk.dart';
 import 'package:dart_identity_sdk/kdialogs.dart';

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 
+export 'image_optimization.dart';
+
 final _picker = ImagePicker();
 Future<File?> pickImage({bool useCamera = false}) async {
   final pickedFile = await _picker.pickImage(
