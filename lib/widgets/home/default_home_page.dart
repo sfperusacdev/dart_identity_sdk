@@ -21,6 +21,7 @@ class DefaultHomePage extends StatefulWidget {
   final Future<void> Function(BuildContext context)? onSessionReady;
   final List<HomeMenuCard> Function(BuildContext context) builder;
   final VoidCallback? onRefreshPreferences;
+  final String syncRoute;
 
   /// Preference key used to decide whether the initial sync dialog should open.
   /// If null, the dialog is not shown automatically.
@@ -34,6 +35,7 @@ class DefaultHomePage extends StatefulWidget {
     this.onSessionReady,
     required this.builder,
     this.onRefreshPreferences,
+    this.syncRoute = TableSyncPage.path,
     this.showSyncDialogPreferenceKey,
     this.onSessionEnding,
   });
@@ -44,8 +46,21 @@ class DefaultHomePage extends StatefulWidget {
 
 class _DefaultHomePageState extends State<DefaultHomePage>
     with WidgetsBindingObserver {
-  static bool _dialogCheckedThisOpening = false;
-  DateTime? backPressTime;
+  bool _checkingInitialSyncDialog = false;
+  bool _leavingSession = false;
+
+  Future<void> _leaveSession() async {
+    if (_leavingSession) return;
+    _leavingSession = true;
+    try {
+      await goOutSession(
+        context,
+        onSessionEnding: widget.onSessionEnding,
+      );
+    } finally {
+      _leavingSession = false;
+    }
+  }
 
   void _handleExpiredSession() {
     if (mounted && !SessionManagerSDK.hasValidSession()) {
@@ -68,7 +83,9 @@ class _DefaultHomePageState extends State<DefaultHomePage>
     SessionManagerSDK.onSessionExpired = _handleExpiredSession;
     SessionManagerSDK.onSessionRejected = _handleRejectedSession;
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _handleSessionValidation(context),
+      (_) {
+        if (mounted) _handleSessionValidation(context);
+      },
     );
   }
 
@@ -93,7 +110,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
   @override
   Widget build(BuildContext context) {
     final enabled = hasTableSyncProvider(context);
-    final size = MediaQuery.of(context).size;
+    final size = MediaQuery.sizeOf(context);
     return SafeArea(
       top: false,
       child: Scaffold(
@@ -101,17 +118,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
           canPop: false,
           onPopInvokedWithResult: (didPop, result) async {
             if (didPop) return;
-            final now = DateTime.now();
-            if (backPressTime == null) {
-              backPressTime = now;
-            } else if (now.difference(backPressTime!) >
-                const Duration(milliseconds: 500)) {
-              backPressTime = now;
-            }
-            await goOutSession(
-              context,
-              onSessionEnding: widget.onSessionEnding,
-            );
+            await _leaveSession();
           },
           child: Stack(
             children: [
@@ -134,21 +141,25 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                           height: 80,
                           fit: BoxFit.fill),
                       const SizedBox(width: 10.0),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            (SessionManagerSDK.getUsername() ?? "")
-                                .split(".")
-                                .last,
-                            style: const BlodTextStyle(
-                              color: Colors.white,
-                              fontSize: 30,
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (SessionManagerSDK.getUsername() ?? "")
+                                  .split(".")
+                                  .last,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const BlodTextStyle(
+                                color: Colors.white,
+                                fontSize: 30,
+                              ),
                             ),
-                          ),
-                          Container(height: 2, color: Colors.white),
-                        ],
+                            Container(height: 2, color: Colors.white),
+                          ],
+                        ),
                       )
                     ],
                   ),
@@ -172,7 +183,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                               assetImage: "assets/icons/sincronizar.png",
                               assetPackage: "dart_identity_sdk",
                               title: "SINCRONIZAR",
-                              onTab: () => context.push(TableSyncPage.path),
+                              onTab: () => context.push(widget.syncRoute),
                             ),
                         ],
                       ),
@@ -205,10 +216,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                           borderRadius: BorderRadius.circular(10.0),
                           elevation: 4.0,
                           child: InkWell(
-                            onTap: () => goOutSession(
-                              context,
-                              onSessionEnding: widget.onSessionEnding,
-                            ),
+                            onTap: _leaveSession,
                             borderRadius: BorderRadius.circular(10.0),
                             child: Ink(
                               decoration: BoxDecoration(
@@ -255,20 +263,25 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.only(left: 8.0),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      "Sucursal: ${sucursal.toString()}",
-                                      style: const BlodTextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 8.0),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "Sucursal: ${sucursal.toString()}",
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const BlodTextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                        ),
                                       ),
-                                    ),
-                                    const TimeReferenceIndicator(),
-                                  ],
+                                      const TimeReferenceIndicator(),
+                                    ],
+                                  ),
                                 ),
                               ),
                               IconButton(
@@ -315,6 +328,7 @@ class _DefaultHomePageState extends State<DefaultHomePage>
     await AppPreferences.syncPreferencesWithLoaderIndicator(
       context,
     );
+    if (!mounted) return;
     setState(() {});
   }
 
@@ -336,7 +350,12 @@ class _DefaultHomePageState extends State<DefaultHomePage>
   Future<void> _prepareSession(BuildContext context) async {
     try {
       if (!SessionManagerSDK.hasValidSession()) {
-        if (context.mounted) await SessionManagerSDK.logout(context);
+        if (context.mounted) {
+          await SessionManagerSDK.logout(
+            context,
+            onSessionEnding: widget.onSessionEnding,
+          );
+        }
         return;
       }
 
@@ -344,7 +363,12 @@ class _DefaultHomePageState extends State<DefaultHomePage>
         context,
       );
       if (!ok) {
-        if (context.mounted) await SessionManagerSDK.logout(context);
+        if (context.mounted) {
+          await SessionManagerSDK.logout(
+            context,
+            onSessionEnding: widget.onSessionEnding,
+          );
+        }
         return;
       }
 
@@ -374,47 +398,54 @@ class _DefaultHomePageState extends State<DefaultHomePage>
       }
     } catch (err) {
       if (context.mounted && !SessionManagerSDK.hasValidSession()) {
-        await SessionManagerSDK.logout(context);
+        await SessionManagerSDK.logout(
+          context,
+          onSessionEnding: widget.onSessionEnding,
+        );
       }
       rethrow;
     }
   }
 
   Future<void> _showInitialSyncDialogIfNeeded(BuildContext context) async {
-    if (_dialogCheckedThisOpening) return;
-    _dialogCheckedThisOpening = true;
-    final preferenceKey = widget.showSyncDialogPreferenceKey;
-    final tableSyncBloc = maybeTableSyncBloc(context);
-    if (preferenceKey == null || preferenceKey.trim().isEmpty) return;
-    if (tableSyncBloc == null) return;
+    if (!context.mounted || _checkingInitialSyncDialog) return;
+    _checkingInitialSyncDialog = true;
+    try {
+      final preferenceKey = widget.showSyncDialogPreferenceKey;
+      final tableSyncBloc = maybeTableSyncBloc(context);
+      if (preferenceKey == null || preferenceKey.trim().isEmpty) return;
+      if (tableSyncBloc == null) return;
 
-    final enabled = AppPreferences.readBool(preferenceKey);
-    if (!enabled || !SessionManagerSDK.hasValidSession()) return;
+      final enabled = AppPreferences.readBool(preferenceKey);
+      if (!enabled || !SessionManagerSDK.hasValidSession()) return;
 
-    final today = DateUtils.dateOnly(DateTime.now()).toIso8601String();
-    final key =
-        'table_sync_dialog_last_shown_${SessionManagerSDK.getProfileID() ?? SessionManagerSDK.getUsername() ?? ''}';
-    if (AppPreferences.private.getString(key) == today) return;
-    if (!await InternetService.hasInternet() || !context.mounted) return;
-    // Mark only after checking connectivity, so an offline opening remains due.
-    await AppPreferences.private.setString(key, today);
-    if (!context.mounted) return;
+      final today = DateUtils.dateOnly(DateTime.now()).toIso8601String();
+      final key =
+          'table_sync_dialog_last_shown_${SessionManagerSDK.getProfileID() ?? SessionManagerSDK.getUsername() ?? ''}';
+      if (AppPreferences.private.getString(key) == today) return;
+      if (!await InternetService.hasInternet() || !context.mounted) return;
+      // Mark only after checking connectivity, so an offline opening remains due.
+      await AppPreferences.private.setString(key, today);
+      if (!context.mounted) return;
 
-    LOG.printInfo(['TABLE_SYNC', 'home show initial sync dialog']);
-    // Startup groups already sync through startConfiguredGroups(). Do not sync
-    // them a second time just because the status dialog opened.
-    for (final groupID in tableSyncBloc.groupIDs) {
-      if (!tableSyncBloc.group(groupID).syncOnStart) {
-        tableSyncBloc.syncGroup(groupID);
+      LOG.printInfo(['TABLE_SYNC', 'home show initial sync dialog']);
+      // Startup groups already sync through startConfiguredGroups(). Do not sync
+      // them a second time just because the status dialog opened.
+      for (final groupID in tableSyncBloc.groupIDs) {
+        if (!tableSyncBloc.group(groupID).syncOnStart) {
+          tableSyncBloc.syncGroup(groupID);
+        }
       }
+      await showTableSyncDialog(context, syncOnInit: false);
+    } finally {
+      _checkingInitialSyncDialog = false;
     }
-    await showTableSyncDialog(context, syncOnInit: false);
   }
 
   void _showSelectSucursalDialog(BuildContext context) async {
     final initialSelection = <String>[];
     final current = getSelectedBranch();
-    if (current != null && current.value.isEmpty) {
+    if (current != null && current.value.isNotEmpty) {
       initialSelection.add(current.value);
     }
     final selected = await showBasicOptionsKDialog(
@@ -423,8 +454,9 @@ class _DefaultHomePageState extends State<DefaultHomePage>
       title: "Sucursales",
       options: SessionManagerSDK.findCompanyBranchs(),
     );
-    if (selected == null || selected.isEmpty) return;
+    if (!mounted || selected == null || selected.isEmpty) return;
     await setSelectedBranch(selected.first.value);
+    if (!mounted) return;
     setState(() {});
   }
 }

@@ -628,3 +628,11 @@
 - Expone `cancelVideoOptimization` y `VideoOptimizationCancelledException` para cancelar y gestionar la optimización de video.
 - Conserva los archivos originales y devuelve archivos temporales independientes.
 - Añade seis pruebas para dimensiones, errores, preservación del original, concurrencia y cancelación.
+
+## 5.30.0
+
+- Agrega `syncRoute` a `DefaultHomePage` para personalizar la ruta del botón de sincronización, conservando `/syncronizar` por defecto.
+- Corrige la preselección de sucursal y evita actualizar el estado después de desmontar la página.
+- Elimina el bloqueo global del diálogo inicial de sincronización, manteniendo el registro diario por perfil.
+- Propaga `onSessionEnding` en los cierres por validación de sesión y evita confirmaciones de salida simultáneas.
+- Limita los textos de usuario y sucursal para evitar desbordamientos con nombres largos.
