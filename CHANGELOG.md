@@ -636,3 +636,7 @@
 - Elimina el bloqueo global del diálogo inicial de sincronización, manteniendo el registro diario por perfil.
 - Propaga `onSessionEnding` en los cierres por validación de sesión y evita confirmaciones de salida simultáneas.
 - Limita los textos de usuario y sucursal para evitar desbordamientos con nombres largos.
+
+## 5.30.1
+
+- Elimina la línea blanca debajo del nombre de usuario en `DefaultHomePage`.

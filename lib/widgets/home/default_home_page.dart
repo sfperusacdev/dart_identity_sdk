@@ -157,7 +157,6 @@ class _DefaultHomePageState extends State<DefaultHomePage>
                                 fontSize: 30,
                               ),
                             ),
-                            Container(height: 2, color: Colors.white),
                           ],
                         ),
                       )
