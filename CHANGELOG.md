@@ -640,3 +640,7 @@
 ## 5.30.1
 
 - Elimina la línea blanca debajo del nombre de usuario en `DefaultHomePage`.
+
+## 5.30.2
+
+- Corrige `CustomBasicSelectFormField` para aplicar `required` al campo interno y rechazar valores vacíos o con espacios al validar el formulario.

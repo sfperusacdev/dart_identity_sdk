@@ -30,6 +30,7 @@ class CustomBasicSelectFormField<T extends SelectOption>
       controller: controller,
       label: label,
       readonly: true,
+      required: required,
       onSuffixIconTab: (txt) async {
         final prevVal = txt.getValue();
         final selecteds = await showBasicOptionsKDialog<T>(
