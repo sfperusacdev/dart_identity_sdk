@@ -20,7 +20,6 @@ class _AppUpdatePageState extends State<AppUpdatePage>
   String? _apkPath;
   String? _error;
   bool _checking = true;
-  bool _includePrereleases = false;
   bool _optionsOpen = false;
   bool _downloading = false;
   bool _installing = false;
@@ -74,9 +73,7 @@ class _AppUpdatePageState extends State<AppUpdatePage>
     });
 
     try {
-      final result = await _service.checkForUpdate(
-        includePrereleases: _includePrereleases,
-      );
+      final result = await _service.checkForUpdate();
       if (!mounted) return;
       setState(() {
         _check = result;
@@ -322,14 +319,30 @@ class _AppUpdatePageState extends State<AppUpdatePage>
         content: CheckboxListTile(
           key: const ValueKey('include-prereleases'),
           title: const Text('Incluir pre-releases'),
-          value: _includePrereleases,
+          value: AppUpdateService.includePrereleases,
           onChanged: (value) => Navigator.of(context).pop(value),
         ),
       ),
     );
     _optionsOpen = false;
-    if (!mounted || selected == null || selected == _includePrereleases) return;
-    setState(() => _includePrereleases = selected);
+    if (!mounted ||
+        selected == null ||
+        selected == AppUpdateService.includePrereleases) {
+      return;
+    }
+    setState(() => _checking = true);
+    try {
+      await AppUpdateService.setIncludePrereleases(selected);
+    } catch (err) {
+      if (mounted) {
+        setState(() {
+          _checking = false;
+          _error = err.toString();
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
     await _checkForUpdate();
   }
 

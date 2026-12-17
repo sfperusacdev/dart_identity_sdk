@@ -652,3 +652,9 @@
 - Identifica las pre-releases, muestra versiones sin prefijo `v` y comunica errores de búsqueda manual.
 - Agrega el skill instalable `publish-app-release` para publicar APKs en GitHub.
 - Requiere que el API de preferencias entregue `prerelease` como booleano; las entradas sin ese campo se descartan.
+
+## 5.31.1
+
+- Conserva “Incluir pre-releases” en las preferencias locales al salir de la pantalla o reiniciar la aplicación.
+- Aplica la preferencia guardada tanto a búsquedas manuales como a notificaciones automáticas, desactivada por defecto.
+- Al desactivarla, espera una versión estable superior sin ofrecer retrocesos.

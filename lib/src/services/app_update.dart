@@ -7,6 +7,7 @@ import 'package:dart_identity_sdk/src/bases/services.dart';
 import 'package:dart_identity_sdk/src/device_info.dart';
 import 'package:dart_identity_sdk/src/env/env.dart';
 import 'package:dart_identity_sdk/src/managers/licence_manager.dart';
+import 'package:dart_identity_sdk/src/managers/application_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_file/open_file.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -109,13 +110,25 @@ class AppUpdateCheckResult {
 
 class AppUpdateService {
   static ApkInstaller? _customInstaller;
+  static const _includePrereleasesKey = 'app_update.include_prereleases';
+
+  static bool get includePrereleases =>
+      AppPreferences.global.getBool(_includePrereleasesKey) ?? false;
+
+  static Future<void> setIncludePrereleases(bool value) async {
+    final saved =
+        await AppPreferences.global.setBool(_includePrereleasesKey, value);
+    if (!saved) {
+      throw 'No se pudo guardar la preferencia de actualizaciones';
+    }
+  }
 
   static void setInstaller(ApkInstaller? installer) {
     _customInstaller = installer;
   }
 
   Future<AppUpdateCheckResult> checkForUpdate({
-    bool includePrereleases = false,
+    bool? includePrereleases,
   }) async {
     if (!Platform.isAndroid) {
       throw 'Las actualizaciones APK solo estan disponibles en Android';
@@ -138,12 +151,13 @@ class AppUpdateService {
   static AppRelease? selectUpdate(
     Iterable<AppRelease> releases,
     AppReleaseVersion current, {
-    bool includePrereleases = false,
+    bool? includePrereleases,
   }) {
+    final include = includePrereleases ?? AppUpdateService.includePrereleases;
     AppRelease? latest;
     var highest = current;
     for (final release in releases) {
-      if (release.prerelease && !includePrereleases) continue;
+      if (release.prerelease && !include) continue;
       final version = AppReleaseVersion.parse(release.version);
       if (version.compareTo(highest) > 0) {
         highest = version;
@@ -154,7 +168,7 @@ class AppUpdateService {
   }
 
   Future<AppUpdateCheckResult> checkForUpdateSilently({
-    bool includePrereleases = false,
+    bool? includePrereleases,
   }) async {
     try {
       return await checkForUpdate(includePrereleases: includePrereleases);
