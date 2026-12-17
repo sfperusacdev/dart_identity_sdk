@@ -6,6 +6,21 @@ los adaptadores Flutter de `lib/table_sync/`. El SDK no depende del paquete
 
 Contrato de escritura local y confirmación: [pendientes](lib/table_sync/PENDING.md).
 
+## Skill para publicar releases
+
+Instala el skill desde el proyecto de la aplicación:
+
+```bash
+npx skills add sfperusacdev/dart_identity_sdk@publish-app-release
+```
+
+Luego puedes pedir al agente: “Publica una beta de Tareo”, “Publica una RC de
+Tareo” o “Publica una versión estable de Tareo”.
+
+El [skill](skills/publish-app-release/SKILL.md) guía la actualización de versión,
+verificación, commit, compilación del APK firmado y publicación en GitHub.
+Se instala para el agente, no automáticamente como parte de la dependencia Dart.
+
 ## Referencia temporal
 
 `TimeManagerSDK` está activo por defecto mediante
