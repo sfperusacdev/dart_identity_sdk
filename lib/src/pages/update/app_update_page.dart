@@ -1,5 +1,6 @@
 import 'package:dart_identity_sdk/src/services/app_update.dart';
 import 'package:flutter/material.dart';
+import 'update_search_gesture.dart';
 
 class AppUpdatePage extends StatefulWidget {
   static const path = '/_/app/update';
@@ -19,6 +20,8 @@ class _AppUpdatePageState extends State<AppUpdatePage>
   String? _apkPath;
   String? _error;
   bool _checking = true;
+  bool _includePrereleases = false;
+  bool _optionsOpen = false;
   bool _downloading = false;
   bool _installing = false;
   bool _needsInstallPermission = false;
@@ -59,6 +62,11 @@ class _AppUpdatePageState extends State<AppUpdatePage>
   Future<void> _checkForUpdate() async {
     setState(() {
       _checking = true;
+      _check = null;
+      _release = null;
+      _apkPath = null;
+      _downloadedBytes = 0;
+      _totalBytes = null;
       _error = null;
       _needsInstallPermission = false;
       _waitingForPermission = false;
@@ -66,7 +74,9 @@ class _AppUpdatePageState extends State<AppUpdatePage>
     });
 
     try {
-      final result = await _service.checkForUpdateSilently();
+      final result = await _service.checkForUpdate(
+        includePrereleases: _includePrereleases,
+      );
       if (!mounted) return;
       setState(() {
         _check = result;
@@ -214,11 +224,7 @@ class _AppUpdatePageState extends State<AppUpdatePage>
         icon: Icons.check_circle_outline,
         title: 'No hay actualización disponible',
         message: 'Tu aplicación ya está en la última versión disponible.',
-        child: _primaryButton(
-          label: 'Buscar nuevamente',
-          icon: Icons.refresh,
-          onPressed: _checkForUpdate,
-        ),
+        child: _searchButton(primary: true),
       );
     }
 
@@ -260,11 +266,7 @@ class _AppUpdatePageState extends State<AppUpdatePage>
                       : _installDownloadedApk),
             ),
             const SizedBox(height: 10),
-            _secondaryButton(
-              label: 'Buscar nuevamente',
-              icon: Icons.refresh,
-              onPressed: _busy ? null : _checkForUpdate,
-            ),
+            _searchButton(),
           ],
         ],
       ),
@@ -288,7 +290,9 @@ class _AppUpdatePageState extends State<AppUpdatePage>
     final currentVersion = _check?.currentVersion ?? '';
     final status =
         _apkPath == null ? '' : '\nAPK descargado. Listo para instalar.';
-    return 'Versión actual: $currentVersion\nNueva versión: ${release.version}$status';
+    final channel = release.prerelease ? ' (Pre-release)' : '';
+    final version = release.version.replaceFirst(RegExp(r'^v'), '');
+    return 'Versión actual: $currentVersion\nNueva versión: $version$channel$status';
   }
 
   String get _progressText {
@@ -307,6 +311,38 @@ class _AppUpdatePageState extends State<AppUpdatePage>
     if (mb < 1024) return '${mb.toStringAsFixed(1)} MB';
     final gb = mb / 1024;
     return '${gb.toStringAsFixed(1)} GB';
+  }
+
+  Future<void> _showReleaseOptions() async {
+    if (_busy || _optionsOpen) return;
+    _optionsOpen = true;
+    final selected = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: CheckboxListTile(
+          key: const ValueKey('include-prereleases'),
+          title: const Text('Incluir pre-releases'),
+          value: _includePrereleases,
+          onChanged: (value) => Navigator.of(context).pop(value),
+        ),
+      ),
+    );
+    _optionsOpen = false;
+    if (!mounted || selected == null || selected == _includePrereleases) return;
+    setState(() => _includePrereleases = selected);
+    await _checkForUpdate();
+  }
+
+  Widget _searchButton({bool primary = false}) {
+    final button = primary ? _primaryButton : _secondaryButton;
+    return UpdateSearchGesture(
+      onReveal: _busy ? null : _showReleaseOptions,
+      child: button(
+        label: 'Buscar nuevamente',
+        icon: Icons.refresh,
+        onPressed: _busy ? null : _checkForUpdate,
+      ),
+    );
   }
 
   Widget _primaryButton({

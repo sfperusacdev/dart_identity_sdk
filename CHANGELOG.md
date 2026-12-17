@@ -644,3 +644,11 @@
 ## 5.30.2
 
 - Corrige `CustomBasicSelectFormField` para aplicar `required` al campo interno y rechazar valores vacíos o con espacios al validar el formulario.
+
+## 5.31.0
+
+- Busca únicamente actualizaciones estables por defecto y compara versiones beta, RC y estables sin ofrecer retrocesos.
+- Permite incluir pre-releases durante la visita a “Actualizar aplicación” manteniendo pulsado “Buscar nuevamente” durante 3 segundos.
+- Identifica las pre-releases, muestra versiones sin prefijo `v` y comunica errores de búsqueda manual.
+- Agrega el skill instalable `publish-app-release` para publicar APKs en GitHub.
+- Requiere que el API de preferencias entregue `prerelease` como booleano; las entradas sin ese campo se descartan.

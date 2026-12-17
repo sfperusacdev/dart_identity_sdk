@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'apk_download_cache.dart';
+import 'app_release_version.dart';
 
 typedef ApkInstaller = Future<void> Function(String apkPath);
 typedef AppUpdateDownloadProgress = void Function(
@@ -65,12 +66,14 @@ class AppReleaseApk {
 }
 
 class AppRelease {
+  final bool prerelease;
   final String version;
   final String name;
   final DateTime? publishedAt;
   final AppReleaseApk apk;
 
   AppRelease({
+    this.prerelease = false,
     required this.version,
     required this.name,
     required this.publishedAt,
@@ -83,6 +86,7 @@ class AppRelease {
       throw 'La release no contiene un APK valido';
     }
     return AppRelease(
+      prerelease: map['prerelease'] as bool,
       version: map['version']?.toString() ?? '',
       name: map['name']?.toString() ?? '',
       publishedAt: DateTime.tryParse(map['published_at']?.toString() ?? ''),
@@ -110,33 +114,50 @@ class AppUpdateService {
     _customInstaller = installer;
   }
 
-  Future<AppUpdateCheckResult> checkForUpdate() async {
+  Future<AppUpdateCheckResult> checkForUpdate({
+    bool includePrereleases = false,
+  }) async {
     if (!Platform.isAndroid) {
       throw 'Las actualizaciones APK solo estan disponibles en Android';
     }
 
-    final releases = await _fetchReleases();
-    releases.sort((a, b) => _compareVersions(b.version, a.version));
-    final latest = releases.isEmpty ? null : releases.first;
     final currentVersion = ApplicationInfo.appVersion;
-
-    if (latest == null ||
-        _compareVersions(latest.version, currentVersion) <= 0) {
-      return AppUpdateCheckResult(
-        release: null,
-        currentVersion: currentVersion,
-      );
-    }
-
+    final current = AppReleaseVersion.parse(currentVersion);
+    final releases = await _fetchReleases();
+    final latest = selectUpdate(
+      releases,
+      current,
+      includePrereleases: includePrereleases,
+    );
     return AppUpdateCheckResult(
       release: latest,
       currentVersion: currentVersion,
     );
   }
 
-  Future<AppUpdateCheckResult> checkForUpdateSilently() async {
+  static AppRelease? selectUpdate(
+    Iterable<AppRelease> releases,
+    AppReleaseVersion current, {
+    bool includePrereleases = false,
+  }) {
+    AppRelease? latest;
+    var highest = current;
+    for (final release in releases) {
+      if (release.prerelease && !includePrereleases) continue;
+      final version = AppReleaseVersion.parse(release.version);
+      if (version.compareTo(highest) > 0) {
+        highest = version;
+        latest = release;
+      }
+    }
+    return latest;
+  }
+
+  Future<AppUpdateCheckResult> checkForUpdateSilently({
+    bool includePrereleases = false,
+  }) async {
     try {
-      return await checkForUpdate();
+      return await checkForUpdate(includePrereleases: includePrereleases);
     } catch (_) {
       return AppUpdateCheckResult(
         release: null,
@@ -211,6 +232,7 @@ class AppUpdateService {
     if (result is! List) return [];
     return result
         .whereType<Map<String, dynamic>>()
+        .where((map) => map['prerelease'] is bool)
         .map(AppRelease.fromMap)
         .where((release) => release.version.isNotEmpty)
         .toList();
@@ -311,27 +333,5 @@ class AppUpdateService {
         ? 'app-release.apk'
         : release.apk.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     return '${EnvConfig.appID}-$version-$apkName';
-  }
-
-  static int _compareVersions(String remoteVersion, String currentVersion) {
-    final remote = _versionParts(remoteVersion);
-    final current = _versionParts(currentVersion);
-    final length =
-        remote.length > current.length ? remote.length : current.length;
-
-    for (var i = 0; i < length; i++) {
-      final remotePart = i < remote.length ? remote[i] : 0;
-      final currentPart = i < current.length ? current[i] : 0;
-      if (remotePart != currentPart) return remotePart.compareTo(currentPart);
-    }
-    return 0;
-  }
-
-  static List<int> _versionParts(String version) {
-    final normalized = version.trim().replaceFirst(RegExp(r'^[vV]'), '');
-    return normalized
-        .split('.')
-        .map((part) => int.tryParse(part) ?? 0)
-        .toList();
   }
 }
