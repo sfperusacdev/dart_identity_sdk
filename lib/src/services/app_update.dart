@@ -67,6 +67,7 @@ class AppReleaseApk {
 }
 
 class AppRelease {
+  final bool notifyUpdate;
   final bool prerelease;
   final String version;
   final String name;
@@ -74,6 +75,7 @@ class AppRelease {
   final AppReleaseApk apk;
 
   AppRelease({
+    this.notifyUpdate = false,
     this.prerelease = false,
     required this.version,
     required this.name,
@@ -87,6 +89,7 @@ class AppRelease {
       throw 'La release no contiene un APK valido';
     }
     return AppRelease(
+      notifyUpdate: map['notify_update'] == true,
       prerelease: map['prerelease'] as bool,
       version: map['version']?.toString() ?? '',
       name: map['name']?.toString() ?? '',
@@ -97,10 +100,12 @@ class AppRelease {
 }
 
 class AppUpdateCheckResult {
+  final bool shouldNotify;
   final AppRelease? release;
   final String currentVersion;
 
   AppUpdateCheckResult({
+    this.shouldNotify = false,
     required this.release,
     required this.currentVersion,
   });
@@ -135,14 +140,33 @@ class AppUpdateService {
     }
 
     final currentVersion = ApplicationInfo.appVersion;
-    final current = AppReleaseVersion.parse(currentVersion);
     final releases = await _fetchReleases();
+    return evaluateUpdates(
+      releases,
+      currentVersion,
+      includePrereleases: includePrereleases,
+    );
+  }
+
+  static AppUpdateCheckResult evaluateUpdates(
+    List<AppRelease> releases,
+    String currentVersion, {
+    bool? includePrereleases,
+  }) {
+    final current = AppReleaseVersion.parse(currentVersion);
+    final include = includePrereleases ?? AppUpdateService.includePrereleases;
     final latest = selectUpdate(
       releases,
       current,
-      includePrereleases: includePrereleases,
+      includePrereleases: include,
     );
     return AppUpdateCheckResult(
+      shouldNotify: selectUpdate(
+            releases.where((release) => release.notifyUpdate),
+            current,
+            includePrereleases: include,
+          ) !=
+          null,
       release: latest,
       currentVersion: currentVersion,
     );

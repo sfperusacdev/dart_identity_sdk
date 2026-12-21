@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dart_identity_sdk/src/managers/application_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-AppRelease release(String version, {bool prerelease = false}) =>
+AppRelease release(String version,
+        {bool prerelease = false, bool notifyUpdate = false}) =>
     AppRelease.fromMap({
       'version': version,
       'prerelease': prerelease,
+      'notify_update': notifyUpdate,
       'apk': {'name': 'app.apk'},
     });
 
@@ -17,6 +19,64 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await AppPreferences.initialize();
+  });
+
+  test('missing or invalid notification field never enables an alert', () {
+    for (final value in [null, false, 'true', 1]) {
+      final item = AppRelease.fromMap({
+        'version': 'v1.5.0',
+        'prerelease': false,
+        if (value != null) 'notify_update': value,
+        'apk': {'name': 'app.apk'},
+      });
+      expect(item.notifyUpdate, isFalse);
+    }
+  });
+
+  test('silent updates remain available manually without an alert', () {
+    final latest = release('v1.5.2');
+    final result = AppUpdateService.evaluateUpdates([latest], '1.4.0');
+    expect(result.release, latest);
+    expect(result.hasUpdate, isTrue);
+    expect(result.shouldNotify, isFalse);
+  });
+
+  test('pending alert offers latest version independent of input order', () {
+    final threshold = release('v1.5.0', notifyUpdate: true);
+    final latest = release('v1.5.2');
+    for (final items in [
+      [latest, threshold],
+      [threshold, latest],
+    ]) {
+      final result = AppUpdateService.evaluateUpdates(items, '1.4.0');
+      expect(result.release, latest);
+      expect(result.shouldNotify, isTrue);
+      for (final installed in ['1.5.0', '1.5.1', '1.5.2', '1.6.0']) {
+        expect(
+          AppUpdateService.evaluateUpdates(items, installed).shouldNotify,
+          isFalse,
+        );
+      }
+    }
+  });
+
+  test('notification thresholds respect the saved preliminary channel',
+      () async {
+    final stable = release('v1.4.1');
+    final beta = release('v1.5.0-beta.1', prerelease: true, notifyUpdate: true);
+    final rc = release('v1.5.0-rc.1', prerelease: true);
+    final items = [stable, beta, rc];
+    final result = AppUpdateService.evaluateUpdates(items, '1.4.0');
+    expect(result.release, stable);
+    expect(result.shouldNotify, isFalse);
+    await AppUpdateService.setIncludePrereleases(true);
+    final enabled = AppUpdateService.evaluateUpdates(items, '1.4.0');
+    expect(enabled.release, rc);
+    expect(enabled.shouldNotify, isTrue);
+    expect(
+      AppUpdateService.evaluateUpdates(items, '1.5.0-beta.1').shouldNotify,
+      isFalse,
+    );
   });
 
   test('saved channel survives initialization and controls default selection',

@@ -96,6 +96,32 @@ formen parte de la entrega solicitada.
 
 ## 3. Verificar y preparar notas
 
+Determinar si la entrega debe generar aviso automatico. Si el usuario no lo
+especifica, preguntar: “¿Con aviso automático o solo disponible para búsqueda
+manual?”. No inferirlo del canal beta, RC o estable.
+
+Escribir siempre un unico marcador en una linea independiente al final de las
+notas, fuera de bloques de codigo:
+
+```html
+<!-- sark:notify-update=true -->
+```
+
+Para una publicacion sin aviso, usar:
+
+```html
+<!-- sark:notify-update=false -->
+```
+
+Validar antes de publicar que hay exactamente un marcador, con el nombre y
+valor en minusculas y la sintaxis indicada. El API devuelve `notify_update:
+false` si el marcador falta, es invalido o esta repetido.
+
+Una release con aviso establece un umbral: los usuarios con versiones inferiores
+reciben el aviso y se les ofrece la ultima release elegible, aunque las
+posteriores sean silenciosas. Alcanzado el umbral, ese aviso deja de aplicarse.
+Siempre se respeta la preferencia de incluir o no beta y RC.
+
 ```bash
 flutter pub get
 flutter analyze --no-pub
@@ -229,6 +255,7 @@ Verificar:
 - `isPrerelease` coherente con el canal.
 - APK adjunto con el nombre y tamaño esperados.
 - Notas de la entrega en español.
+- Un unico marcador `sark:notify-update` con el valor acordado.
 - Las preliminares no reemplazan la estable como Latest.
 
 Informar versión, canal, commit, verificaciones realizadas, nombre del APK

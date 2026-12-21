@@ -386,7 +386,7 @@ Future<void> loadEmpresasLoginFrom(
 
   if (!context.mounted) return;
 
-  if (result == null || !result.hasUpdate) return;
+  if (result == null || !result.shouldNotify) return;
 
   final release = result.release!;
 
