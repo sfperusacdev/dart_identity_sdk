@@ -658,3 +658,11 @@
 - Conserva “Incluir pre-releases” en las preferencias locales al salir de la pantalla o reiniciar la aplicación.
 - Aplica la preferencia guardada tanto a búsquedas manuales como a notificaciones automáticas, desactivada por defecto.
 - Al desactivarla, espera una versión estable superior sin ofrecer retrocesos.
+
+## 5.32.0
+
+- Sincronización: interpreta `read_only` por columna en la metadata v2 y omite esos campos al subir filas, conservando su descarga y almacenamiento local.
+- Las claves primarias siempre se envían, incluso si aparecen marcadas como solo lectura; la propiedad ausente conserva el comportamiento anterior.
+- Usa la metadata actual de cada `syncGroup` y `resyncTable` en memoria, sin migraciones SQLite ni cambios en pendientes y confirmaciones.
+- Actualizaciones: usa `notify_update` para determinar cuándo mostrar avisos automáticos, respetando el canal seleccionado; la búsqueda manual sigue ofreciendo la última versión disponible.
+- Incluye documentación y pruebas de los umbrales de aviso de actualizaciones.

@@ -55,11 +55,13 @@ class TableColumnSchema {
   final String name;
   final String type;
   final bool notNull;
+  final bool readOnly;
 
   const TableColumnSchema({
     required this.name,
     required this.type,
     required this.notNull,
+    this.readOnly = false,
   });
 
   factory TableColumnSchema.fromMap(Map<String, Object?> json) {
@@ -67,6 +69,7 @@ class TableColumnSchema {
       name: json['name'] as String,
       type: json['type'] as String,
       notNull: TableSchema._readBool(json['not_null']),
+      readOnly: TableSchema._readBool(json['read_only']),
     );
   }
 }

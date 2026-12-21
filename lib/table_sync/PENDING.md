@@ -105,3 +105,19 @@ El backend conserva enteros JSON dentro del rango de su columna sin pasar por
 float64. En cada fila, omitir un campo conserva su valor existente y enviarlo
 como null escribe NULL si la columna lo permite. Una fila nueva sigue sujeta
 a las restricciones de inserción de PostgreSQL.
+
+## Columnas de solo lectura
+
+La metadata v2 puede indicar `read_only: true` en una columna. El cliente la
+descarga y almacena normalmente, pero omite ese campo al subir filas nuevas o
+existentes; no lo envía como `null`. Las PK siempre se envían, incluso si la
+metadata las marca. Si falta la propiedad, se conserva el envío habitual.
+
+La lista se utiliza en memoria durante cada `syncGroup` o `resyncTable`, desde
+la metadata recién consultada, sin migraciones SQLite. El filtrado no modifica
+la fila local ni el seguimiento de pendientes: una edición solo de estos
+campos sigue enviando y confirmando la fila pendiente.
+
+También pueden marcarse columnas internas. Omitir `sync_at` en la fila no omite
+el checkpoint de la petición; el servidor sigue asignando la fecha. Marcar
+`deleted_at` impide enviar los borrados lógicos mediante esa columna.

@@ -53,7 +53,7 @@ class TableSyncService {
     }
 
     await ensureSyncInfoTable();
-    await syncTableSchemas(group.tables);
+    final schemas = await _syncTableSchemas(group.tables);
 
     final syncInfo = await _readSyncInfo();
     for (final tableName in group.tables) {
@@ -66,7 +66,8 @@ class TableSyncService {
           'No sync info found for table `$tableName`. The table was not initialized.',
         );
       }
-      await _syncTable(tableName, info);
+      await _syncTable(tableName, info,
+          schemas.firstWhere((schema) => schema.tableName == tableName));
     }
   }
 
@@ -93,15 +94,17 @@ class TableSyncService {
       throw StateError('No hay conexión a internet.');
     }
     await ensureSyncInfoTable();
-    await _syncTableSchemas([tableName], resetTables: {tableName});
+    final schemas =
+        await _syncTableSchemas([tableName], resetTables: {tableName});
     final info = (await _readSyncInfo())[tableName]!;
-    await _syncTable(tableName, info);
+    await _syncTable(tableName, info, schemas.single);
   }
 
-  Future<void> syncTableSchemas(List<String> tables) =>
-      _syncTableSchemas(tables);
+  Future<void> syncTableSchemas(List<String> tables) async {
+    await _syncTableSchemas(tables);
+  }
 
-  Future<void> _syncTableSchemas(List<String> tables,
+  Future<List<TableSchema>> _syncTableSchemas(List<String> tables,
       {Set<String> resetTables = const {}}) async {
     for (final tableName in tables) {
       _validateSqlIdentifier(tableName, 'table');
@@ -143,6 +146,7 @@ class TableSyncService {
       'metric': 'sync_schema',
       'sqlite_schema_phase_us': schemaWatch.elapsedMicroseconds,
     });
+    return schemas;
   }
 
   Future<List<TableSchema>> _getTablesInfo(List<String> tables) async {
@@ -421,7 +425,8 @@ class TableSyncService {
     };
   }
 
-  Future<void> _syncTable(String tableName, SyncInfo info) async {
+  Future<void> _syncTable(
+      String tableName, SyncInfo info, TableSchema schema) async {
     final readWatch = Stopwatch()..start();
     final conn = await _getConnection();
     var localPayload = <Map<String, Object?>>[];
@@ -440,6 +445,12 @@ class TableSyncService {
         .where((column) => (column['pk'] as int) > 0)
         .map((column) => column['name'] as String)
         .toList();
+    final primaryKeyNames = primaryKeys.map((key) => key.toLowerCase()).toSet();
+    final readOnlyColumns = schema.columns
+        .where((column) => column.readOnly)
+        .map((column) => column.name.toLowerCase())
+        .where((name) => !primaryKeyNames.contains(name))
+        .toSet();
 
     _log.printInfo([
       'TABLE_SYNC_SERVICE',
@@ -465,7 +476,9 @@ class TableSyncService {
         tableName: tableName,
         syncAt: info.syncAt,
         payload:
-            localPayload.map((row) => _uploadRow(row, booleanColumns)).toList(),
+            localPayload
+                .map((row) => _uploadRow(row, booleanColumns, readOnlyColumns))
+                .toList(),
       ),
     );
     if (serverResponse.identifiers.isEmpty ||
@@ -705,8 +718,12 @@ class TableSyncService {
   }
 
   Map<String, Object?> _uploadRow(
-      Map<String, Object?> row, Set<String> booleanColumns) {
-    final result = Map<String, Object?>.from(row)..remove('_sync_pending');
+      Map<String, Object?> row,
+      Set<String> booleanColumns,
+      Set<String> readOnlyColumns) {
+    final result = Map<String, Object?>.from(row)
+      ..remove('_sync_pending')
+      ..removeWhere((name, _) => readOnlyColumns.contains(name.toLowerCase()));
     for (final column in booleanColumns) {
       final value = result[column];
       if (value == null || value is bool) continue;
